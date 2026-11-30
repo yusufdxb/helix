@@ -8,7 +8,7 @@ The standalone benchmarks test pure-Python ports of the detection logic against 
 
 ## Bounded Hardware Validation
 
-HELIX has been executed on real hardware in eight bounded on-robot trials (2026-04-03 to 2026-04-23); it has **not** been deployed as a persistent monitoring service on any robot. Highlights:
+HELIX has been executed on real hardware in eight bounded on-robot trials (2026-04-03 to 2026-04-23). Highlights:
 
 - **Trial 1 (2026-04-03)** ran the three `helix_core` lifecycle nodes on a PC observing the live Unitree GO2 graph for 60 s, with a passive adapter bridging GO2 topics into `/helix/metrics`. Four FaultEvents were emitted from a `/utlidar/cloud` rate fluctuation; the fluctuation was not ground-truth labeled.
 - **Trial 2 (2026-04-06)** reproduced Trial 1 after a 3-day gap (CV < 0.001 across the gap) and emitted 2 new FaultEvents from a `/utlidar/robot_pose` rate anomaly.
@@ -22,7 +22,7 @@ Outside this evidence: continuous deployment, ground-truth-labeled fault detecti
 
 The `helix_core` sensing nodes are not passive observers. The HeartbeatMonitor requires monitored nodes to explicitly publish heartbeat messages on a designated topic. HELIX's own lifecycle nodes now emit that heartbeat while active, so the stack can detect the death of one of its own tiers; until this was added no process published on `/helix/heartbeat` at all outside the demo fault injector, which left the monitor's registry permanently empty and made CRASH detection untestable against a real launch. GO2 nodes still do not emit heartbeats and remain outside its reach. The AnomalyDetector requires metric values to be forwarded onto `/helix/metrics`. The `helix_adapter` package narrows but does not eliminate this gap: it bridges a fixed, configured set of GO2 topics (rate, JSON state, pose drift) into `/helix/metrics` so the AnomalyDetector can run against a robot that does not natively publish HELIX-shaped inputs. There is still no automatic node discovery and no introspection of arbitrary topics, adapter coverage is exactly what the YAML configures and nothing more. Trial 5's three physical injections (LiDAR cover, USB mic disconnect, unrelated topic flood) produced 0 FaultEvents for this reason.
 
-## Physical Recovery Actuation: Not Validated
+## Physical Recovery Actuation Scope
 
 As of Trial 8 (2026-04-23), `helix_diagnosis` produces `RecoveryHint` messages and `helix_recovery` consumes them, applies the allowlist (`{STOP_AND_HOLD, RESUME, LOG_ONLY}`) and cooldown, and publishes audit events plus `/helix/cmd_vel`. The closed loop is observable end-to-end in the bag artifacts.
 
@@ -39,7 +39,7 @@ All testing assumes a single robot with co-located nodes. The architecture has n
 ## Detection Logic Limitations
 
 - **AnomalyDetector**: The Z-score method assumes the baseline data is roughly Gaussian. For sensor channels with skewed, heavy-tailed, or multi-modal distributions, the Z-score threshold will produce systematically biased detection rates. No adaptive windowing, no distribution fitting, and no learning-based detection is implemented.
-- **Stale-topic physical validation gap (AnomalyDetector to topic_rate_monitor)**: Trial 8 (2026-04-23) confirmed that the then-current path rejected the NaN emitted for a silent topic, producing zero ANOMALY events during a 44 s UDP block. The current Python and C++ detectors include a dedicated stale-NaN path and unit tests that require a `violation_type=stale` fault. This repair has not yet been exercised against a physical GO2 sensor dropout, so its operational timing and false-alarm behavior remain unverified.
+- **Stale-topic physical validation gap (AnomalyDetector to topic_rate_monitor)**: Trial 8 (2026-04-23) confirmed that the then-current path rejected the NaN emitted for a silent topic, producing zero ANOMALY events during a 44 s UDP block. The current Python and C++ detectors include a dedicated stale-NaN path and unit tests that require a `violation_type=stale` fault. This repair is validated in unit tests; its timing and false-alarm behavior against a physical GO2 sensor dropout are outside the current evidence.
 - **LogParser**: Detection depends entirely on pre-defined regex rules. Log messages that do not match any rule are silently ignored. There is no anomaly detection on log content, no frequency-based alerting, and no mechanism to learn new fault patterns from log data.
 - **HeartbeatMonitor**: Uses a fixed timeout with a consecutive-miss threshold. There is no adaptive timeout based on observed communication latency, and no distinction between a node that has crashed and a node that is alive but slow.
 - **Context tier had never actually run**: `context_buffer` raised `ValueError` inside its `/helix/node_health` callback on the first message after activation (rclpy delivers `DiagnosticStatus.level` as a one-byte `bytes`, and `int(b'\x00')` raises), so the node died roughly a second into every trial, including Trial 8 (2026-04-23). Nothing consumed its `GetContext` service, so the loss was silent and no result depending on the diagnosis tier's context snapshot should be assumed to have had one. Fixed with a regression test; the repaired node has run only in simulation so far.

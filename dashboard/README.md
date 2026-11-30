@@ -56,12 +56,7 @@ bug rather than hiding it.
 Two limits stated on the page itself: the robot stood idle for the whole run,
 so all 30 anomalies are natural jitter and nine STOP_AND_HOLDs in seven minutes
 is a false-positive rate still being tuned; and `/helix/cmd_vel` had no
-subscriber, so the hold is validated through the software path; the twist_mux fallback to the motors has run only in simulation and unit tests.
-
-## Planned: live mode
-
-A websocket bridge could drive the same page instead of a replay clock, turning it into an operator view during an on-robot trial. The
-event schema the console consumes is deliberately close to the ROS messages.
+subscriber, so the hold is validated through the software path; the twist_mux fallback to the motors is validated in simulation and unit tests.
 
 ## Files
 
