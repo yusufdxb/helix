@@ -1,7 +1,7 @@
 # HELIX
 
 > A recovery plane for ROS 2 robots: detect a fault, decide what to do about it,
-> gate the actuation that follows. Validated across eight on-robot trials
+> gate the actuation that follows. Validated across eight bounded on-robot trials
 > (2026-04-03 to 2026-04-23) on a live Unitree GO2 with a Jetson Orin NX
 > companion computer.
 
@@ -29,7 +29,7 @@ as one system with one safety envelope. HELIX is that loop: four ROS 2
 lifecycle tiers, SENSE to CONTEXT to DIAGNOSE to RECOVER, where RECOVER is the
 only publisher of `/helix/cmd_vel` and is gated by an enable flag, a 5 s
 per-fault cooldown, and an action allowlist. It has been run on a live GO2
-across eight on-robot trials, and end to end in software in the most recent
+across eight bounded on-robot trials, and end to end in software in the most recent
 (2026-04-23), a 439 s idle run that produced 30 detected faults, 14 recovery hints, 14 audited
 recovery actions, and 3,064 zero-twist commands published on a topic with no
 downstream subscriber. [`docs/comparison.md`](docs/comparison.md) is
@@ -42,13 +42,15 @@ the plain-language version of this paragraph: it compares HELIX against
 | Component | Evidence | Environment |
 |---|---|---|
 | Closed loop, SENSE to RECOVER | A fault enters at SENSE, a rule in DIAGNOSE (R1 to R4) turns it into a `RecoveryHint`, and RECOVER emits an audited, allowlisted, cooldown-gated action. The 2026-04-23 trial reproduced this 14 times with no allowlist or cooldown violation (14/14 hints correctly ruled). | Live GO2 graph, Jetson Orin NX; software path up to the published recovery command |
-| Recovery command output | 14 hints consumed, 14 audited actions, 3,064 zero-twist commands published on `/helix/cmd_vel` (0 downstream subscribers on that topic in the 2026-04-23 trial) | Live GO2 graph, Jetson Orin NX |
-| `twist_mux` fallback for STOP_AND_HOLD | The source routes the command through a `twist_mux` fallback (`helix_closedloop.launch.py`); the path stops a moving robot ([`docs/sim_launch_recipe.md`](docs/sim_launch_recipe.md)) | Simulation, unit tests |
-| CONTEXT tier fix | `ContextBuffer` crashed roughly 1 s after activation in every earlier on-robot trial, on an `rclpy` detail (`DiagnosticStatus.level` arrives as a one-byte `bytes` object; `int()` on it raises `ValueError`), so earlier trial results ran without a live context snapshot. The fix is a two-line type check (`src/helix_diagnosis/helix_diagnosis/context_buffer.py`), covered by tests that pin both the `bytes` and `int` forms. | Unit tests |
+| Recovery command output | 14 hints consumed, 14 audited actions, 3,064 zero-twist commands published on `/helix/cmd_vel` (0 downstream subscribers on that topic in the 2026-04-23 trial); STOP_AND_HOLD was therefore a void publish. | Live GO2 graph, Jetson Orin NX |
+| `twist_mux` fallback for STOP_AND_HOLD | The source routes the command through a `twist_mux` fallback (`helix_closedloop.launch.py`); the path stops a moving robot in simulation ([`docs/sim_launch_recipe.md`](docs/sim_launch_recipe.md)); the recover path has not run on the GO2, and physical recovery on the GO2 is not demonstrated. | Simulation, unit tests |
+| CONTEXT tier fix | `ContextBuffer` crashed roughly 1 s after activation in every earlier on-robot trial, on an `rclpy` detail (`DiagnosticStatus.level` arrives as a one-byte `bytes` object; `int()` on it raises `ValueError`), so earlier trial results ran without a live context snapshot. The fix is a two-line type check (`src/helix_diagnosis/helix_diagnosis/context_buffer.py`), covered by tests that pin both the `bytes` and `int` forms. Re-confirmation on a live GO2 is open. | Unit tests |
 | False-positive rate at idle | On an idle, stationary GO2, the 2026-04-23 trial produced 9 STOP_AND_HOLD events in seven minutes. This is the false-positive rate to assume until the detector work below lands in the shipped config. | Live GO2 graph |
-| Sense (`helix_core`, `helix_adapter`) | Stable. Hardware-validated across 8 GO2 and Jetson on-robot trials (2026-04-03 to 2026-04-23). Detector operating point measured post hoc, see below; shipped config unchanged. | Live GO2, Jetson Orin NX |
-| Sense, C++ port (`helix_sensing_cpp`) | Work in progress. 30-min parity run vs the Python 2026-04-17 plateau: RSS 42.51 MB to 19.81 MB (-53.4%), CPU 2.21% to 0.80% (-63.8%); the 46.6% RSS ratio missed the 30% design-doc target. Cross-trial comparison ([`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md)). Launch-gated (`use_cpp_anomaly=false`). | Jetson Orin NX on the live GO2 |
-| Explain (`helix_explanation`) | Work in progress. 26 unit tests green. Ships `llm_enabled=false`. | Unit tests |
+| Sense (`helix_core`, `helix_adapter`) | Stable. Hardware-validated across 8 bounded GO2 and Jetson on-robot trials (2026-04-03 to 2026-04-23). Detector operating point measured post hoc, see below; shipped config unchanged. | Live GO2, Jetson Orin NX |
+| Sense, C++ port (`helix_sensing_cpp`) | Work in progress. 30-min parity run vs the Python 2026-04-17 plateau: RSS 42.51 MB to 19.81 MB (-53.4%), CPU 2.21% to 0.80% (-63.8%); the 46.6% RSS ratio missed the 30% design-doc target. Cross-trial, not a controlled A/B ([`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md)). Launch-gated (`use_cpp_anomaly=false`). | Jetson Orin NX on the live GO2 |
+| Diagnose (`helix_diagnosis`) | Work in progress. Closed loop validated in software on a live GO2 in the 2026-04-23 trial, 14/14 hints correctly ruled. | Live GO2 graph, Jetson Orin NX |
+| Recover (`helix_recovery`) | Work in progress. Validated in software in the 2026-04-23 trial: 14 hints consumed, allowlist and cooldown audited, 3,064 zero-twist commands published. `/helix/cmd_vel` had 0 downstream subscribers, so STOP_AND_HOLD was a void publish; the `twist_mux` fallback is validated in unit tests and simulation only. | Live GO2 graph, simulation, unit tests |
+| Explain (`helix_explanation`) | Work in progress. 26 unit tests green. Ships `llm_enabled=false`. Jetson `llama-server` deployment is on the Roadmap. | Unit tests |
 
 ## The runtime console
 
@@ -103,8 +105,7 @@ it had never been swept before this analysis.
   <img src="analysis/results/helix_selfmasking.png" width="600" alt="Why the shipped detector self-masks: the z-score decays below threshold as the sustained fault fills its own rolling window">
 </p>
 
-This is a measurement on recorded GO2 telemetry, not a shipped change: the
-deployed config is unchanged. Read
+This is a measurement on recorded GO2 telemetry with synthetic injected faults, not a shipped change: the deployed config is unchanged until a hardware confirmation run. Read
 [`analysis/README.md`](analysis/README.md) before quoting any number above.
 It reports that these idle baselines are roughly 6x quieter than the
 2026-04-23 trial (so the false-alarm figures are a lower bound) and that
@@ -246,13 +247,13 @@ Eight on-robot trials (2026-04-03 to 2026-04-23):
 | Date | Trial | Setup | Result | Evidence |
 |---|---|---|---|---|
 | 2026-04-03 | 1 | PC observing the live GO2 graph with a passive adapter | Real `FaultEvent` detection from LiDAR rate anomalies on the GO2 via the adapter (4 events) | [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md) |
-| 2026-04-06 | 2 | Same setup, 3 days later; algorithmic benchmarks on the Jetson Orin NX | Detection reproduced (2 new events); Jetson benchmarks 62-64K samples/sec | [`docs/HARDWARE_EXPERIMENT_INDEX.md`](docs/HARDWARE_EXPERIMENT_INDEX.md) |
+| 2026-04-06 | 2 | Same setup, 3 days later; algorithmic benchmarks on the Jetson Orin NX | Detection reproduced (2 new events); Jetson benchmarks reproduced within 1% of Trial 1 (62-64K samples/sec across Trials 1 and 7) | [`docs/HARDWARE_EXPERIMENT_INDEX.md`](docs/HARDWARE_EXPERIMENT_INDEX.md) |
 | 2026-04-15 | 5 | HELIX lifecycle nodes running persistently on the Jetson alongside the live GO2 stack | 30-minute persistent deployment with all success criteria green; ground-truth fault injection with ~1.8 s end-to-end detection latency | [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md) |
 | 2026-04-17 | 7 | 1-hour run on the Jetson | RSS plateau, refuting earlier leak concerns; IMU-excluded overhead: 6-node sum from 47.6% to 5.86% core CPU (-88%) | [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md) |
 | 2026-04-23 | 8 | Full SENSE to RECOVER stack on the Jetson, live GO2, idle robot | Closed loop in software: 30 faults leading to 14 recovery hints (R1 STOP_AND_HOLD and R2 RESUME) leading to 14 audited actions (allowlist and cooldown), 3,064 zero-twist commands (no downstream subscriber), 9 STOP_AND_HOLD events in 7m19s | [`docs/closed_loop_demo.md`](docs/closed_loop_demo.md) |
 | 2026-04-23 | 8 | 30-min C++ anomaly-detector parity run | RSS 42.51 MB to 19.81 MB (-53.4%) and CPU 2.21% to 0.80% (-63.8%) vs the Python 2026-04-17 plateau (RSS ratio 46.6%, against the 30% design target) | [`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md) |
 
-Trials 3, 4 (2026-04-14) and 6 (2026-04-16) are recorded in the evidence document.
+Trial 4 (2026-04-14) and Trial 6 (2026-04-16) are recorded in the evidence document.
 
 Full evidence, scope, and limitations: [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md).
 
@@ -262,10 +263,10 @@ Full evidence, scope, and limitations: [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO
    through a `twist_mux` fallback in source and stops a moving robot in
    simulation; the goal is a GO2 run in which STOP_AND_HOLD reaches the robot.
 2. **Ship the measured detector operating point.** The shipped
-   `zscore_threshold: 4.0, window_size: 60` detects 1/62 sustained 10-sigma
-   steps; `analysis/`'s proposed `3.5 / 120` detects 60/62. The goal is to make
+   `zscore_threshold: 4.0, window_size: 60` detects 1/62 synthetic sustained 10-sigma
+   steps; `analysis/`'s proposed `3.5 / 120` detects 60/62 in the same synthetic test and is unconfirmed on recorded captures. The goal is to make
    it the default after a GO2 confirmation run, particularly on
-   `rate_hz/utlidar_robot_odom`.
+   `rate_hz/utlidar_robot_odom`, which is unmeasured on idle data.
 3. **C/C++ on the hot paths and a local LLM.** Extend the C++ port (the
    anomaly detector has landed) to the heartbeat monitor, log parser, and
    adapter rate-monitor, targeting under 30% of the Python RSS baseline. Add

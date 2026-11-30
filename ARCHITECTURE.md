@@ -59,7 +59,7 @@ unit-testable without ROS 2. `RecoveryHint` messages are published to
 `/helix/recovery_hints`.
 
 A `/helix/get_context` client is created at configure time for future
-context-aware rules; the rules currently match on `FaultEvent` fields alone.
+context-aware rules; the rules currently match on `FaultEvent` fields alone, and the client is not yet exercised.
 
 ## Recover
 
@@ -91,7 +91,7 @@ output parseable; a deterministic template is always published *first* and
 the LLM annotation arrives later, if at all. The Recover allowlist is the
 hard safety gate; the Explain tier never publishes actuation.
 
-`llm_enabled` ships `false` by default. The Jetson llama-server deployment
+`llm_enabled` ships `false` by default; it has not been exercised in an on-robot trial. The Jetson llama-server deployment
 runbook is in [`docs/LLAMA_SERVER_JETSON_SETUP.md`](LLAMA_SERVER_JETSON_SETUP.md).
 
 ## Lifecycle and Bringup

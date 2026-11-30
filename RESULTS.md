@@ -225,7 +225,7 @@ Analysis of the Unitree GO2's ROS 2 topic landscape against HELIX's input requir
 Topic counts vary across captures due to GO2 operating mode:
 - 2026-04-02 (Jetson observer): 121 topics
 - 2026-04-03 (PC observer, capture 1): 103 topics
-- 2026-04-03 (PC observer, capture 2): 153 topics
+- 2026-04-03 (PC observer, second session): 153 topics
 
 The variation reflects which GO2 subsystems are active at capture time (e.g., SLAM, navigation, video streaming).
 
@@ -266,7 +266,7 @@ The LiDAR point cloud topic experienced a rate fluctuation that the adapter conv
 
 **What this demonstrates:** HELIX's detection logic can flag rate fluctuations in GO2 sensor data when bridged through a lightweight adapter.
 
-**Scope of this result:** A single 60-second controlled evaluation on the live GO2 graph. Whether the flagged event was a real fault is undetermined (no ground-truth labeling); persistent monitoring is covered by the Jetson trials in `docs/GO2_HARDWARE_EVIDENCE.md`.
+**Scope of this result:** A single 60-second controlled evaluation on the live GO2 graph. Whether the flagged event was a real fault is undetermined (no ground-truth labeling); it does not show persistent, reliable monitoring in deployment (the Jetson trials in `docs/GO2_HARDWARE_EVIDENCE.md` cover runs of up to 1 hr).
 
 ### HELIX Node Resource Overhead (Measured)
 
