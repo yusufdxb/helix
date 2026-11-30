@@ -252,7 +252,7 @@ Eight on-robot trials (2026-04-03 to 2026-04-23):
 | 2026-04-23 | 8 | Full SENSE to RECOVER stack on the Jetson, live GO2, idle robot | Closed loop in software: 30 faults leading to 14 recovery hints (R1 STOP_AND_HOLD and R2 RESUME) leading to 14 audited actions (allowlist and cooldown), 3,064 zero-twist commands (no downstream subscriber), 9 STOP_AND_HOLD events in 7m19s | [`docs/closed_loop_demo.md`](docs/closed_loop_demo.md) |
 | 2026-04-23 | 8 | 30-min C++ anomaly-detector parity run | RSS 42.51 MB to 19.81 MB (-53.4%) and CPU 2.21% to 0.80% (-63.8%) vs the Python 2026-04-17 plateau (RSS ratio 46.6%, against the 30% design target) | [`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md) |
 
-Trials 3, 4 and 6 (2026-04-14 and 2026-04-16 among them) are recorded in the evidence document.
+Trials 3, 4 (2026-04-14) and 6 (2026-04-16) are recorded in the evidence document.
 
 Full evidence, scope, and limitations: [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md).
 
