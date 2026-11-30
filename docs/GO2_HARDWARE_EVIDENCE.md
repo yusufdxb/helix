@@ -116,9 +116,9 @@ A passive adapter bridged 5 GO2 topic rate streams and 2 JSON state streams into
 | HELIX Component | Current Input | GO2 Availability | Gap |
 |----------------|---------------|------------------|-----|
 | Heartbeat Monitor | /helix/heartbeat | Not available | Needs bridge nodes publishing heartbeats on behalf of GO2 nodes |
-| Anomaly Detector (metrics) | /helix/metrics | BRIDGED via the `helix_adapter` package | Adapter publishes rate + JSON-derived + pose-drift metrics (Trial 1/2 used the now-archived `passive_adapter.py`) |
+| Anomaly Detector (metrics) | /helix/metrics | Bridged via the `helix_adapter` package | Adapter publishes rate + JSON-derived + pose-drift metrics (Trial 1/2 used the now-archived `passive_adapter.py`) |
 | Anomaly Detector (diagnostics) | /diagnostics | Not reliably available (Trial 5 (2026-04-15): 0 publishers across 6 sport-API modes; Trial 1 (2026-04-03) sighting unreproduced) | Treat as unavailable for HELIX attachability accounting |
-| Log Parser | /rosout | AVAILABLE | Works, but low-rate when robot is idle |
+| Log Parser | /rosout | Available | Works, but low-rate when robot is idle |
 
 ### What Would Make HELIX Attachable Today
 
@@ -144,17 +144,17 @@ A passive adapter bridged 5 GO2 topic rate streams and 2 JSON state streams into
 - **Measured HELIX overhead: 41.7 MB RSS, 22.3% CPU (PC, with adapter)**
 
 ### Inferred from Hardware
-- ~~HELIX resource overhead on Jetson, projected from PC measurement × algorithmic scaling factor~~ → **MEASURED (Trials 5-7, see §3, §15, §17)**
+- ~~HELIX resource overhead on Jetson, projected from PC measurement × algorithmic scaling factor~~ → **Measured (Trials 5-7, see §3, §15, §17)**
 - Long-term rate stability, projected from multiple 30-second captures with <1% CV
 - Adapter viability for sustained monitoring, demonstrated for 60 seconds only
 
 ### Open validation items
-- ~~HELIX running as persistent ROS 2 service on GO2/Jetson~~ → **VALIDATED (Trial 5 (2026-04-15): 30 min; Trial 7 (2026-04-17): 1 hr with RSS plateau at ~40 min)**
+- ~~HELIX running as persistent ROS 2 service on GO2/Jetson~~ → **Validated (Trial 5 (2026-04-15): 30 min; Trial 7 (2026-04-17): 1 hr with RSS plateau at ~40 min)**
 - HELIX detecting a confirmed fault from a real GO2 fault condition (ground-truth injection validated LOG_PATTERN in Trial 5 (2026-04-15); ANOMALY events captured in Trials 6 (2026-04-16) and 7 (2026-04-17) are natural statistical-noise crossings, not confirmed faults)
 - Log parser with GO2-specific rules against real GO2 error logs
-- ~~HELIX end-to-end latency on Jetson (helix_msgs not built on Jetson)~~ → **PARTIAL: Trial 5 (2026-04-15) measured ~1.8 s /rosout → /helix/faults on Jetson under injected ERROR log**
+- ~~HELIX end-to-end latency on Jetson (helix_msgs not built on Jetson)~~ → **Partial: Trial 5 (2026-04-15) measured ~1.8 s /rosout → /helix/faults on Jetson under injected ERROR log**
 - Recovery or intervention actions
-- ~~Long-duration stability (>5 minutes)~~ → **VALIDATED: 20 min under concurrent load (Trial 6 (2026-04-16)); 1 hr cold-start (Trial 7 (2026-04-17)). Multi-hour / days-scale still out of scope.**
+- ~~Long-duration stability (>5 minutes)~~ → **Validated: 20 min under concurrent load (Trial 6 (2026-04-16)); 1 hr cold-start (Trial 7 (2026-04-17)). Multi-hour / days-scale still out of scope.**
 - Performance under Jetson thermal throttling (Trial 7 (2026-04-17) peak 52.9°C, 32°C below the 85°C throttle point)
 - Multi-platform attachability comparison
 
@@ -200,9 +200,8 @@ Across all 6 captures (`baseline_idle`, `damp_on_standing`, `recovery_stand`,
 `ros2 topic info -v /diagnostics` returned **`Unknown topic`**, `Publisher count: 0`,
 `ros2 topic hz` warned `does not appear to be published yet`. The
 **Section-7 claim that twist_mux publishes /diagnostics is not reproduced**
-under motion_switcher = normal. Modes `ai` and `advanced` were not tested
-this trial (operator-safety rationale); the twist_mux hypothesis remains
-unverified for those modes. Artifact: `results/diagnostics_mode_matrix.json`.
+under motion_switcher = normal. This trial covered `normal` mode; modes `ai` and `advanced` were left out
+(operator-safety rationale), so the twist_mux hypothesis is Open for those modes. Artifact: `results/diagnostics_mode_matrix.json`.
 
 ### 10. Ground-truth fault injection on Jetson with HELIX deployed
 
@@ -210,11 +209,11 @@ unverified for those modes. Artifact: `results/diagnostics_mode_matrix.json`.
 
 | # | Injection | Faults emitted | Detection latency | Match? |
 |---|-----------|---------------:|-------------------|:------:|
-| 1 | `/rosout` ERROR matching `nav2_costmap_fail` regex | **1** | **~1.8 s** | YES |
+| 1 | `/rosout` ERROR matching `nav2_costmap_fail` regex | **1** | **~1.8 s** | Yes |
 | 2 | LiDAR cover ~41 s (physical) | 0 | n/a | NO (gap) |
 | 3 | 10000-msg flood on `/test/spam` | 0 | n/a | NO false-positive |
 | 4 | USB mic disconnect ~35 s (physical) | 0 | n/a | NO (gap) |
-| 5 | `kill -9` of GO2 node | INFEASIBLE (no SSH to MCU, GO2 nodes invisible to `ros2 node list`) |, | n/a |
+| 5 | `kill -9` of GO2 node | Infeasible (no SSH to MCU, GO2 nodes invisible to `ros2 node list`) |, | n/a |
 
 **Headline:** end-to-end log-pattern detection works on hardware with low
 latency. The 3 zero-fault outcomes for physical / network injections concretely
@@ -236,7 +235,7 @@ Lessons recorded in `notes/incident_damp_collapse.md`.
 
 - HELIX 3-node lifecycle deployment on Jetson, 30 min, 0 deaths, success_criteria true
 - Log-pattern fault end-to-end via `/rosout` → log_parser → `/helix/faults` (latency ~1.8 s)
-- `/diagnostics` confirmed UNPUBLISHED across 6 sport-API states under motion_switcher=normal
+- `/diagnostics` confirmed unpublished across 6 sport-API states under motion_switcher=normal
 - Hardware-grounded confirmation of LiDAR/USB attachability gap (3 physical injections, 0 detections)
 
 ---
