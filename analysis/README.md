@@ -1,7 +1,7 @@
 # Measuring the HELIX anomaly-detector operating point
 
 The detector threshold was raised from 3.0 to 4.0 and a `min_anomaly_duration_s`
-gate was added after Session 8, both by feel. This directory replaces the guess
+gate was added after Trial 8 (2026-04-23), both by feel. This directory replaces the guess
 with a measurement taken from telemetry already on disk. No robot, no
 simulator, no ROS runtime was used: everything here is pure Python over
 recorded bags.
@@ -32,7 +32,7 @@ presented as a real fault observation.
 | --- | --- | --- | --- | --- |
 | `adapter_session` | RECORDED-METRICS | 134.5 s | 5 rate metrics (plus 8 flat ones) | `hardware_eval_20260406/bags/helix_adapter_session` recorded `/helix/metrics`, i.e. the detector's literal input |
 | `extended_5min` | RECONSTRUCTED-RATE | 329.5 s | 5 rate metrics | `hardware_eval_20260406/bags/extended_5min` raw arrival timestamps for `/utlidar/imu`, `/utlidar/cloud`, `/utlidar/robot_pose`, `/gnss`, `/multiplestate`, replayed through `RateWindow` |
-| `session8_sportmodestate` | RECONSTRUCTED-RATE | 439.0 s | 1 rate metric | Session 8's own bag, `/sportmodestate` arrival timestamps (130119 messages), replayed through `RateWindow` |
+| `session8_sportmodestate` | RECONSTRUCTED-RATE | 439.0 s | 1 rate metric | Trial 8's own bag, `/sportmodestate` arrival timestamps (130119 messages), replayed through `RateWindow` |
 
 `hardware_eval_20260406/bags/` is **not** stripped: all five bag directories
 still contain their `.db3` files. `metadata.yaml` files are absent, which is why
@@ -72,15 +72,15 @@ $ python3 -m pytest tests/test_detector_sweep.py -q
 19 passed in 0.88s
 ```
 
-The escalation model is validated against the real Session 8 outcome too. Feeding
-the 30 recorded Session 8 faults through the R1/R2 rules reproduces exactly the
+The escalation model is validated against the real Trial 8 (2026-04-23) outcome too. Feeding
+the 30 recorded Trial 8 (2026-04-23) faults through the R1/R2 rules reproduces exactly the
 9 `STOP_AND_HOLD` actions and 5 `RESUME` actions that the live system published.
 
 The source detector file was not modified.
 
 ---
 
-## 2. What Session 8 actually was
+## 2. What Trial 8 (2026-04-23) actually was
 
 From `~/workspace/helix-demo-build/events.json` (439.02 s, robot idle the whole
 run, `cmd_vel_max_abs` 0.0):
@@ -249,30 +249,30 @@ gap in section 5, 3.5 is the defensible choice.
 
 ## 5. Limitations, stated plainly
 
-1. **These idle baselines are quieter than Session 8 was.** Replaying Session 8's
+1. **These idle baselines are quieter than Trial 8 (2026-04-23) was.** Replaying Trial 8's
    own parameters (z > 3.0, k = 3, W = 60, duration gate off) over these
-   baselines yields 39.9 faults per hour, while Session 8 itself measured 246
+   baselines yields 39.9 faults per hour, while Trial 8 (2026-04-23) itself measured 246
    per hour. The measured false-alarm rates here are a **lower bound**, roughly
    6x optimistic against that one reference point.
 2. **`rate_hz/utlidar_robot_odom` is absent from every available idle capture.**
-   It caused 5 of Session 8's 9 stops and is the noisiest metric in the fault
+   It caused 5 of Trial 8's 9 stops and is the noisiest metric in the fault
    record (relative window sigma 3.8e-3 to 6.0e-3, versus 1.2e-3 to 1.4e-3 for
    `utlidar_imu` here). The closest proxy on hand is
    `rate_hz/sportmodestate` at 5.2e-3, which is included. Until a bag with
    `/utlidar/robot_odom` exists, the false-alarm number for the metric that
    caused most of the real stops is unmeasured.
-3. **Session 8's detector input was never recorded.** Only its outputs were. The
-   30 Session 8 faults cannot be replayed sample by sample; they are used as
+3. **Trial 8's detector input was never recorded.** Only its outputs were. The
+   30 Trial 8 (2026-04-23) faults cannot be replayed sample by sample; they are used as
    ground truth for the escalation model and as a calibration reference, not as
    a replay source.
 4. **15 minutes of idle exposure is not enough to certify a low false-alarm
    rate.** It is enough to rank configurations against each other and to reject
    the ones that fire repeatedly, which is what is done here.
-5. **All detection numbers are synthetic.** They are honest about the detector's
+5. **All detection numbers are synthetic.** They describe the detector's
    response to a defined signal injected into real noise, and they say nothing
    about how often those signals occur in the field.
 6. The escalation model counts one `STOP_AND_HOLD` per qualifying fault, which
-   is what `helix_diagnosis` does today and what the 9 Session 8 actions
+   is what `helix_diagnosis` does today and what the 9 Trial 8 (2026-04-23) actions
    confirm. It does not model twist_mux latency or actuation.
 
 ---
@@ -291,7 +291,7 @@ gap in section 5, 3.5 is the defensible choice.
 | `gate_edge.py` | shows the live-vs-replay disagreement on the 2026-10-06 capture is the duration gate sitting on the 0.5 s sample grid (section 7) |
 | `results/helix_operating_point.png` / `.svg` | main figure: tradeoff, per-fault-model detection, idle margin |
 | `results/helix_selfmasking.png` / `.svg` | why the shipped config is blind |
-| `../tests/test_detector_sweep.py` | shipped-vs-mirror equivalence, Session 8 escalation reproduction, and pins for every number quoted above |
+| `../tests/test_detector_sweep.py` | shipped-vs-mirror equivalence, Trial 8 (2026-04-23) escalation reproduction, and pins for every number quoted above |
 
 Reproduce end to end:
 
@@ -326,7 +326,7 @@ was replayed through the shipped detector code at both operating points.
 All 4 proposed-config faults are `rate_hz/gnss`. A STOP-producing fault is any
 `rate_hz/utlidar*` fault; there were none under either config.
 
-**The proposed operating point is NOT confirmed on this capture.** It raised
+**The proposed operating point is not confirmed on this capture.** It raised
 `rate_hz/gnss` false faults that the idle baselines (section 1) did not. The
 shipped config also has no margin on gnss: its longest run is 5, exactly the
 5 needed to emit.

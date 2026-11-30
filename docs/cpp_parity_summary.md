@@ -1,7 +1,7 @@
 # C++ anomaly detector: 30-min hardware parity (2026-04-23)
 
 **Target doc:** `docs/CPP_PORT_DESIGN_ANOMALY_DETECTOR.md`
-**Baseline doc:** `docs/GO2_HARDWARE_EVIDENCE.md` §15-17 (Session 7)
+**Baseline doc:** `docs/GO2_HARDWARE_EVIDENCE.md` §15-17 (Trial 7 (2026-04-17))
 **Baseline numbers:** the per-node table in §15, `helix_anomaly_detector` row.
 Earlier revisions of this page scored the port against round narrative
 figures ("45.0 MB", "~2.0%") taken from prose rather than from that
@@ -71,14 +71,14 @@ non-utlidar ANOMALYs (gnss, multiplestate) were correctly ignored.
 2. **Retune `zscore_threshold`.** 33 ANOMALYs in 30 min of idle
    standing is still noisy. Raise to 4.0 or 5.0, or add a minimum
    duration gate before ANOMALY emission.
-3. **Session-specific Python control.** The Python baseline is the
-   Session 7 (2026-04-17) 1-hour cold-start run, and the C++ run is a
-   30-min Session 8 (2026-04-23) run. The two differ in duration, in
+3. **Trial-specific Python control.** The Python baseline is the
+   Trial 7 (2026-04-17) 1-hour cold-start run, and the C++ run is a
+   30-min Trial 8 (2026-04-23) run. The two differ in duration, in
    GO2 operating mode, and in what else was resident on the Jetson, so
-   this is a cross-session comparison, not a controlled A/B. A
-   same-session Python re-sample is the only way to remove that
+   this is a cross-trial comparison, not a controlled A/B. A
+   same-trial Python re-sample is the only way to remove that
    confound. The measured gap (-53% RSS, -64% CPU) is large relative to
    the +4.99 MB / 1 hr of drift seen inside the Python run itself, but
-   that bounds only warm-up noise, not session-to-session variation.
+   that bounds only warm-up noise, not trial-to-trial variation.
    **Still owed, and the reason the RSS FAIL verdict should not be
    retuned away on the strength of these numbers alone.**

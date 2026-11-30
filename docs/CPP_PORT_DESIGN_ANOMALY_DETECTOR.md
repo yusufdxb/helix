@@ -5,7 +5,7 @@
 **Target branch:** `feat/self-healing-closed-loop` (branch off for `feat/cpp-port-anomaly`)
 **Author:** Yusuf Guenena (HELIX)
 **Date:** 2026-04-18
-**Related:** `docs/GO2_HARDWARE_EVIDENCE.md` §15-17 (Session 7 baseline), `src/helix_adapter_cpp/` (pattern reference, already uses `rclcpp_lifecycle` + `ament_cmake_gtest`)
+**Related:** `docs/GO2_HARDWARE_EVIDENCE.md` §15-17 (Trial 7 (2026-04-17) baseline), `src/helix_adapter_cpp/` (pattern reference, already uses `rclcpp_lifecycle` + `ament_cmake_gtest`)
 
 ---
 
@@ -13,15 +13,15 @@
 
 Python (`rclpy`) is the current RAM and CPU liability on the onboard Jetson Orin NX 16 GB:
 
-- Session 7 1-hour plateau: **257 → 282 MB RSS** across 6 lifecycle nodes (~47 MB per process).
-- Adapter CPU: **~48 % of one core** with `/utlidar/imu` in the topic list (Session 7 §17).
+- Trial 7 (2026-04-17) 1-hour plateau: **257 → 282 MB RSS** across 6 lifecycle nodes (~47 MB per process).
+- Adapter CPU: **~48 % of one core** with `/utlidar/imu` in the topic list (Trial 7 (2026-04-17) §17).
 - `helix_anomaly_detector` specifically burns 1.80 %-2.21 % CPU and holds 37.52 MB RSS at start rising to 42.51 MB at the 1-hr plateau (rclpy runtime, interpreter, bound msg types). Per-node source: `docs/GO2_HARDWARE_EVIDENCE.md` §15. The "~47 MB per process" figure above is the 6-node mean, not this node.
 
-The Python Z-score maths is already fast (0.049 ms mean per sample, Session 7 §16). The cost is **executor dispatch, Python msg deserialization, and the interpreter's baseline RSS**: none of which the algorithm owns. A 1:1 C++ rewrite eliminates that overhead without touching behavior.
+The Python Z-score maths is already fast (0.049 ms mean per sample, Trial 7 (2026-04-17) §16). The cost is **executor dispatch, Python msg deserialization, and the interpreter's baseline RSS**: none of which the algorithm owns. A 1:1 C++ rewrite eliminates that overhead without touching behavior.
 
 **Project targets (from HELIX goals):**
 
-- RSS: < 30 % of Session 7 baseline. Per-node: **< ~14 MB RSS** (vs ~47 MB Python).
+- RSS: < 30 % of Trial 7 (2026-04-17) baseline. Per-node: **< ~14 MB RSS** (vs ~47 MB Python).
 - CPU: **< 10 %** of one Jetson core per node under realistic load.
 - Latency: single-sample Z-score path **≤ 0.02 ms mean** (vs Python 0.0488 ms).
 
@@ -347,7 +347,7 @@ Python uses IEEE 754 double precision; C++ `double` is the same type on the Jets
 
 ## 7. Performance targets and expected results
 
-| Metric | Python (Session 7) | Target | Expected C++ |
+| Metric | Python (Trial 7 (2026-04-17)) | Target | Expected C++ |
 |---|---:|---:|---:|
 | Per-node RSS | 37.52-42.51 MB (§15, this node) | < 30 % of baseline = 11.26-12.75 MB | ~8-10 MB |
 | CPU on one Jetson core | 1.80-2.21 % | < 10 % | < 0.3 % |
@@ -378,10 +378,10 @@ Benchmark: extend `benchmark_helix.py` with a `--cpp` flag that exercises the ne
 3. **Launch-file flag.**
    - In `helix_bringup/launch/helix_sensing.launch.py`, add `use_cpp_anomaly:=false` (default false, Python remains the prod path until hardware-confirmed). When true, swap the `LifecycleNode(package='helix_core', executable='helix_anomaly_detector')` entry for `LifecycleNode(package='helix_sensing_cpp', executable='helix_anomaly_detector')`. Node **name** stays identical so `helix_params.yaml` keys still bind.
    - No change to `helix_params.yaml`: same three params, same names, same types.
-4. **Hardware re-test (one CaresLab session, part of Phase 5).**
+4. **Hardware re-test (one on-robot trial at CaresLab, part of Phase 5).**
    - Cold-boot Jetson → launch with `use_cpp_anomaly:=true`.
    - 60-min run parallel to a concurrent 60-min run with `use_cpp_anomaly:=false` on separate boots (can't run both on same Jetson simultaneously because node names collide).
-   - Compare RSS/CPU against Session 7 baseline; compare FaultEvent counts and labels on the same GO2 idle conditions.
+   - Compare RSS/CPU against Trial 7 (2026-04-17) baseline; compare FaultEvent counts and labels on the same GO2 idle conditions.
 5. **Promotion.** If RSS/CPU targets met and fault stream matches Python within tolerance, flip the launch default to `use_cpp_anomaly:=true`. Keep the flag for at least one more Phase for rollback.
 6. **Retirement.** After a second Phase of clean hardware runs, delete `helix_core/anomaly_detector.py` and its console-script entry from `setup.py`. Remove `test_anomaly_detector.py` (already ported). Leave the launch flag wired for one release so downstream configs aren't broken; then drop it in the following release.
 
@@ -429,9 +429,9 @@ At every stage, rollback is a launch-file flag flip (`use_cpp_anomaly:=false`) o
 - [ ] Node-level gtest green on the dev workstation
 - [ ] Bag-replay parity report committed
 - [ ] Launch file gated behind `use_cpp_anomaly` (default false)
-- [ ] One CaresLab hardware run: RSS < 30 % of Session 7 per-node, CPU < 10 % on a Jetson core, FaultEvent stream matches within tolerance
+- [ ] One CaresLab hardware run: RSS < 30 % of Trial 7 (2026-04-17) per-node, CPU < 10 % on a Jetson core, FaultEvent stream matches within tolerance
 - [ ] ARCHITECTURE.md updated with the new package
-- [ ] Vault log in `Daily Claude Logs/YYYY-MM-DD.md` captures the port session
+- [ ] Vault log in `Daily Claude Logs/YYYY-MM-DD.md` captures the port work
 
 ---
 

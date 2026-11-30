@@ -69,7 +69,7 @@ Artifacts stored at: `T7 SSD: hardware_eval_20260403/`
 - **Evidence strength**: Moderate (short duration)
 - **Finding**: <1% rate variation between captures for IMU, odom
 
-## Session 2 Experiments (2026-04-06)
+## Trial 2 Experiments (2026-04-06)
 
 ### EXP-10: Extended 5-Minute Bag Capture
 - **What**: 329.6-second recording of 6 key GO2 topics (IMU, pose, cloud, GNSS, multiplestate, rosout)
@@ -95,12 +95,12 @@ Artifacts stored at: `T7 SSD: hardware_eval_20260403/`
 ### EXP-13: Adapter-Based Detection Reproduction
 - **What**: HELIX passive adapter + 3 lifecycle nodes running for 120s against live GO2
 - **Where**: `T7 SSD: hardware_eval_20260406/results/helix_overhead_with_adapter_20260406.json`
-- **Claim supported**: "Adapter-based detection is reproducible across sessions"
+- **Claim supported**: "Adapter-based detection is reproducible across trials"
 - **Evidence strength**: Strong
 - **Key numbers**: 2 FaultEvents (pose rate anomaly, Z=4.41 and 3.28), 39.4 MB RSS, 15.9% CPU
-- **Reproduces**: Session 1 adapter detection (different anomaly source confirms real detection)
+- **Reproduces**: Trial 1 (2026-04-03) adapter detection (different anomaly source confirms real detection)
 
-## Experiments NOT Executed
+## Experiments Not Executed
 
 ### Node Lifecycle Perturbation (Scenario B)
 - **Why not**: GO2 nodes not discoverable from external machines. Killing nodes on the robot risks locomotion safety.
@@ -122,11 +122,11 @@ Artifacts stored at: `T7 SSD: hardware_eval_20260403/`
 | "HELIX can monitor GO2 faults" | No experiment | NO, HELIX nodes never ran against GO2 data |
 | "Adapter architecture is feasible" | EXP-5 topic analysis + EXP-6 data samples | PARTIAL, feasibility argument, not implementation |
 | "Rate-based detection is viable" | EXP-9 rate stability + EXP-2 detection accuracy | PARTIAL, stable baselines exist, detection not demonstrated |
-| "HELIX runs as persistent service on Jetson against live GO2 (≥30 min)" | EXP-15 | YES, Session 5, 1780 s, all success_criteria true |
-| "Log-pattern detection works end-to-end on hardware with low latency" | EXP-17 inject 1 | YES, Session 5, 1.8 s detection of nav2_costmap_fail pattern |
-| "HELIX detects sensor / hardware anomalies on GO2" | EXP-17 inject 2,4 | NO, Session 5 negative results document the attachability gap |
+| "HELIX runs as persistent service on Jetson against live GO2 (≥30 min)" | EXP-15 | YES, Trial 5 (2026-04-15), 1780 s, all success_criteria true |
+| "Log-pattern detection works end-to-end on hardware with low latency" | EXP-17 inject 1 | YES, Trial 5 (2026-04-15), 1.8 s detection of nav2_costmap_fail pattern |
+| "HELIX detects sensor / hardware anomalies on GO2" | EXP-17 inject 2,4 | NO, Trial 5 (2026-04-15) negative results document the attachability gap |
 
-## Experiments: Session 5 (2026-04-15)
+## Experiments: Trial 5 (2026-04-15)
 
 Artifacts: `T7:LABWORK/HELIX/hardware_eval_20260415/`
 

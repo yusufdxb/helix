@@ -41,7 +41,7 @@ Measured on PC (Intel i7-7700 @ 3.60 GHz), 2026-04-03.
 
 At 100 samples/sec operational load (10 Hz x 10 metrics), the Jetson runs at <0.2% of single-core capacity (636x headroom). Actual ROS 2 node performance will differ due to message serialization, callback scheduling, and runtime overhead.
 
-**Note:** Earlier runs on different hardware reported ~331K samples/sec. The numbers above are from the hardware evaluation session (2026-04-03). The Jetson figures are stored in `T7 SSD: hardware_eval_20260403/`, not in the main `results/` directory.
+**Note:** Earlier runs on different hardware reported ~331K samples/sec. The numbers above are from the hardware evaluation trial (2026-04-03). The Jetson figures are stored in `T7 SSD: hardware_eval_20260403/`, not in the main `results/` directory.
 
 ### AnomalyDetector: TPR / FPR (Trivial Baseline)
 
@@ -87,7 +87,7 @@ Baseline: 60 samples from Laplace(loc=10.0, scale=1.0). Positive: 3 consecutive 
 | 3.0 | **0.0%** | 50.0% | 100% | 100% | 0.0% |
 | 4.0 | 0.0% | 0.5% | 33.0% | 100% | 0.0% |
 
-**Key finding:** The Z-score detector struggles significantly with heavy-tailed noise. At the benchmark threshold of Z=3.0 (the operational default in `helix_params.yaml` was later raised to Z=4.0 to suppress idle-jitter false positives observed in Session 8), a 3-sigma spike is undetectable: the Laplace distribution's heavy tails inflate the window's standard deviation, making moderate anomalies invisible. Reliable detection requires spikes at 8+ multiples of the noise scale.
+**Key finding:** The Z-score detector struggles significantly with heavy-tailed noise. At the benchmark threshold of Z=3.0 (the operational default in `helix_params.yaml` was later raised to Z=4.0 to suppress idle-jitter false positives observed in Trial 8 (2026-04-23)), a 3-sigma spike is undetectable: the Laplace distribution's heavy tails inflate the window's standard deviation, making moderate anomalies invisible. Reliable detection requires spikes at 8+ multiples of the noise scale.
 
 ### Scenario 2: Gradual Drift
 
@@ -224,8 +224,8 @@ Analysis of the Unitree GO2's ROS 2 topic landscape against HELIX's input requir
 
 Topic counts vary across captures due to GO2 operating mode:
 - 2026-04-02 (Jetson observer): 121 topics
-- 2026-04-03 (PC observer, session 1): 103 topics
-- 2026-04-03 (PC observer, session 2): 153 topics
+- 2026-04-03 (PC observer, capture 1): 103 topics
+- 2026-04-03 (PC observer, second observation run): 153 topics
 
 The variation reflects which GO2 subsystems are active at capture time (e.g., SLAM, navigation, video streaming).
 
@@ -236,12 +236,12 @@ python3 scripts/attachability_matrix.py            # live graph analysis
 
 | HELIX Input | GO2 Status (resolved 2026-04-15) |
 |-------------|---------------------------------|
-| /diagnostics | NOT reliably published, observed once in Session 1 (twist_mux, ~2 Hz), absent in Sessions 2 and 5 across 6 sport-API modes under `motion_switcher = normal`. See `docs/GO2_HARDWARE_EVIDENCE.md` §7 / §9. |
+| /diagnostics | Not reliably published; observed once in Trial 1 (2026-04-03; twist_mux, ~2 Hz), absent in Trials 2 (2026-04-06) and 5 (2026-04-15) across 6 sport-API modes under `motion_switcher = normal`. See `docs/GO2_HARDWARE_EVIDENCE.md` §7 / §9. |
 | /helix/heartbeat | Not published |
 | /helix/metrics | Not published (bridged via the `helix_adapter` package) |
 | /rosout | Available |
 
-**Result:** Only 1 of 4 HELIX input channels (`/rosout`) is reliably native on the GO2 under default operating conditions; `/diagnostics` is not (see resolved status above). The other two HELIX inputs (`/helix/metrics`, `/helix/heartbeat`) are HELIX-internal topics that no robot publishes by default. The `helix_adapter` ROS 2 package (`helix_topic_rate_monitor`, `helix_json_state_parser`, `helix_pose_drift_monitor`: launch with `ros2 launch helix_bringup helix_adapter.launch.py`) bridges 5 additional topic rate streams, 2 JSON state streams, and pose displacement into `/helix/metrics`, enabling HELIX's anomaly detector to operate on live GO2 data. The Session 1 / Session 2 hardware results were produced by the predecessor monolithic `passive_adapter.py` script (now archived under `hardware_eval_20260406/scripts/`). See `docs/GO2_HARDWARE_EVIDENCE.md` for full analysis.
+**Result:** Only 1 of 4 HELIX input channels (`/rosout`) is reliably native on the GO2 under default operating conditions; `/diagnostics` is not (see resolved status above). The other two HELIX inputs (`/helix/metrics`, `/helix/heartbeat`) are HELIX-internal topics that no robot publishes by default. The `helix_adapter` ROS 2 package (`helix_topic_rate_monitor`, `helix_json_state_parser`, `helix_pose_drift_monitor`: launch with `ros2 launch helix_bringup helix_adapter.launch.py`) bridges 5 additional topic rate streams, 2 JSON state streams, and pose displacement into `/helix/metrics`, enabling HELIX's anomaly detector to operate on live GO2 data. The Trial 1 (2026-04-03) / Trial 2 (2026-04-06) hardware results were produced by the predecessor monolithic `passive_adapter.py` script (now archived under `hardware_eval_20260406/scripts/`). See `docs/GO2_HARDWARE_EVIDENCE.md` for full analysis.
 
 ---
 
@@ -251,7 +251,7 @@ python3 scripts/attachability_matrix.py            # live graph analysis
 
 ### Adapter-Based Detection on Live GO2
 
-HELIX's anomaly detector ran on the PC while a passive adapter bridged live GO2 topic rates into `/helix/metrics`. The Session 1 / Session 2 evaluations used the predecessor monolithic script `passive_adapter.py` (archived at `hardware_eval_20260406/scripts/passive_adapter.py`); main-branch reproduction now uses the packaged `helix_adapter` lifecycle nodes, which are functionally equivalent for rate / JSON / pose-drift bridging. During a 60-second evaluation:
+HELIX's anomaly detector ran on the PC while a passive adapter bridged live GO2 topic rates into `/helix/metrics`. The Trial 1 (2026-04-03) / Trial 2 (2026-04-06) evaluations used the predecessor monolithic script `passive_adapter.py` (archived at `hardware_eval_20260406/scripts/passive_adapter.py`); main-branch reproduction now uses the packaged `helix_adapter` lifecycle nodes, which are functionally equivalent for rate / JSON / pose-drift bridging. During a 60-second evaluation:
 
 | Metric | Value | Source |
 |--------|-------|--------|
@@ -266,7 +266,7 @@ The LiDAR point cloud topic experienced a rate fluctuation that the adapter conv
 
 **What this demonstrates:** HELIX's detection logic can flag rate fluctuations in GO2 sensor data when bridged through a lightweight adapter.
 
-**What this does not prove:** That the flagged event was a real fault, or that HELIX would function as a persistent, reliable monitor in deployment. This was a single 60-second controlled evaluation.
+**Scope of this result:** A single 60-second controlled evaluation on the live GO2 graph. Whether the flagged event was a real fault is undetermined (no ground-truth labeling). Longer monitoring is covered by the Jetson trials in `docs/GO2_HARDWARE_EVIDENCE.md` (runs of up to 1 hr).
 
 ### HELIX Node Resource Overhead (Measured)
 

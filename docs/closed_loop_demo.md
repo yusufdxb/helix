@@ -1,4 +1,4 @@
-# HELIX Session 8: Closed-loop hardware demo (post R1 fix)
+# HELIX Trial 8 (2026-04-23): Closed-loop hardware demo (post R1 fix)
 
 **Date:** 2026-04-23
 **Bag:** `post_fix_demo_0.db3` (75 MB, 7m19s, archived offline)
@@ -23,7 +23,7 @@ R2 RESUME rule fired 5× after the 3.1 s anomaly-clear window. Of those,
 2 were ACCEPTED and 3 SUPPRESSED_COOLDOWN because they arrived inside
 the recovery node's 5 s cooldown.
 
-## Bug discovered + fixed mid-session
+## Bug discovered + fixed during the trial
 
 **Root cause:** `helix_diagnosis/rules.py` R1 guard was out of sync with
 `helix_core/anomaly_detector.py`'s emission:
@@ -35,8 +35,8 @@ the recovery node's 5 s cooldown.
 | correlation id | `node_name` (FaultEvent has no `fault_id`) | `fault.fault_id` (AttributeError if reached) |
 
 Net: R1 returned None on every live ANOMALY. Closed loop stuck at
-diagnosis tier. Prior sessions (5/6) hadn't exercised R1 with live
-rate metrics (Session 6 explicitly: "No artificial rate perturbation
+diagnosis tier. Prior trials (5/6, 2026-04-15 and 2026-04-16) hadn't exercised R1 with live
+rate metrics (Trial 6 (2026-04-16) explicitly: "No artificial rate perturbation
 was applied"), so the bug lay dormant.
 
 **Fix (`e821b47`):**
@@ -49,7 +49,7 @@ was applied"), so the bug lay dormant.
 
 Tests: **16/16 pass on Jetson** (`pytest` under real `helix_msgs` import).
 
-## Follow-up items (not done this session)
+## Follow-up items (not done in this trial)
 
 1. **Tune `zscore_threshold`.** With the fix live, R1 now fires on natural
    idle jitter of `/utlidar/robot_odom` and `/utlidar/imu`. In 7m19s of
@@ -76,6 +76,6 @@ Tests: **16/16 pass on Jetson** (`pytest` under real `helix_msgs` import).
 
 ## Artifacts
 
-Raw session artifacts (demo bag, build logs, session notes) are archived
+Raw trial artifacts (demo bag, build logs, notes) are archived
 offline; the message counts and findings above were extracted from the
 `post_fix_demo` bag.
