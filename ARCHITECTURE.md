@@ -92,7 +92,7 @@ the LLM annotation arrives later, if at all. The Recover allowlist is the
 hard safety gate; the Explain tier never publishes actuation.
 
 `llm_enabled` ships `false` by default, and the tier is covered by unit tests. The Jetson llama-server deployment
-runbook is in [`docs/LLAMA_SERVER_JETSON_SETUP.md`](LLAMA_SERVER_JETSON_SETUP.md).
+runbook is in [`docs/LLAMA_SERVER_JETSON_SETUP.md`](docs/LLAMA_SERVER_JETSON_SETUP.md).
 
 ## Lifecycle and Bringup
 
@@ -153,5 +153,5 @@ and physical actuation closure are outside that evidence. `/helix/cmd_vel` had z
 subscribers in Trial 8 (2026-04-23); wiring it through `twist_mux` on the robot is the
 next milestone.
 
-Full evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md).
-Limitations: [`docs/LIMITATIONS.md`](LIMITATIONS.md).
+Full evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md).
+Limitations: [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
