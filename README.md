@@ -1,8 +1,9 @@
 # HELIX
 
 > A recovery plane for ROS 2 robots: detect a fault, decide what to do about it,
-> gate the actuation that follows. Validated across eight bounded hardware
-> sessions on a live Unitree GO2 with a Jetson Orin NX companion computer.
+> gate the actuation that follows. Validated across eight on-robot trials
+> (2026-04-03 to 2026-04-23) on a live Unitree GO2 with a Jetson Orin NX
+> companion computer.
 
 <p align="center">
   <a href="https://youtu.be/PbKXB91-NSY">
@@ -28,51 +29,37 @@ as one system with one safety envelope. HELIX is that loop: four ROS 2
 lifecycle tiers, SENSE to CONTEXT to DIAGNOSE to RECOVER, where RECOVER is the
 only publisher of `/helix/cmd_vel` and is gated by an enable flag, a 5 s
 per-fault cooldown, and an action allowlist. It has been run on a live GO2
-across eight lab sessions, and end to end in software in the most recent, a
-439 s idle run that produced 30 detected faults, 14 recovery hints, 14 audited
+across eight on-robot trials, and end to end in software in the most recent
+(2026-04-23), a 439 s idle run that produced 30 detected faults, 14 recovery hints, 14 audited
 recovery actions, and 3,064 zero-twist commands published on a topic with no
 downstream subscriber. [`docs/comparison.md`](docs/comparison.md) is
-the honest version of this paragraph: it compares HELIX against
+the plain-language version of this paragraph: it compares HELIX against
 `diagnostic_updater`, `software_watchdogs`, `system_modes`, Nav2 recovery, and
 `twist_mux`, and says plainly where HELIX duplicates each one.
 
-## Proven, and not yet proven
+## Validation
 
-- **Proven, in software**: the closed loop runs end to end on a live GO2, up to
-  the published recovery command. A fault enters at
-  SENSE, a rule in DIAGNOSE (R1 to R4) turns it into a `RecoveryHint`, and
-  RECOVER emits an audited, allowlisted, cooldown-gated action. Session 8
-  reproduced this 14 times with no allowlist or cooldown violation.
-- **Not proven**: physical stopping. `/helix/cmd_vel` had zero downstream
-  subscribers during Session 8, so STOP_AND_HOLD is a real, audited decision
-  that lands on a topic nothing is listening to. The source now routes it
-  through a `twist_mux` fallback (`helix_closedloop.launch.py`), and that path
-  stops a moving robot in simulation
-  ([`docs/sim_launch_recipe.md`](docs/sim_launch_recipe.md)), but it has not
-  been run on the GO2. Physical recovery on the robot is not demonstrated.
-- **Found and fixed, not assumed away**: the CONTEXT tier's `ContextBuffer`
-  crashed roughly one second after activation in every prior session,
-  including hardware, on an `rclpy` detail (`DiagnosticStatus.level` arrives
-  as a one-byte `bytes` object; `int()` on it raises `ValueError`). This means
-  no earlier session result should be read as having had a live context
-  snapshot behind it. The fix is a two-line type check
-  (`src/helix_diagnosis/helix_diagnosis/context_buffer.py`), covered by tests
-  that pin both the `bytes` and `int` forms.
-- **Named plainly, not buried**: on an idle, stationary GO2, Session 8 produced
-  9 STOP_AND_HOLD events in seven minutes. That is the false-positive rate a
-  robotics engineer should assume until the detector work below lands in the
-  shipped config.
+| Component | Evidence | Environment |
+|---|---|---|
+| Closed loop, SENSE to RECOVER | A fault enters at SENSE, a rule in DIAGNOSE (R1 to R4) turns it into a `RecoveryHint`, and RECOVER emits an audited, allowlisted, cooldown-gated action. The 2026-04-23 trial reproduced this 14 times with no allowlist or cooldown violation (14/14 hints correctly ruled). | Live GO2 graph, Jetson Orin NX; software path up to the published recovery command |
+| Recovery command output | 14 hints consumed, 14 audited actions, 3,064 zero-twist commands published on `/helix/cmd_vel` (0 downstream subscribers on that topic in the 2026-04-23 trial) | Live GO2 graph, Jetson Orin NX |
+| `twist_mux` fallback for STOP_AND_HOLD | The source routes the command through a `twist_mux` fallback (`helix_closedloop.launch.py`); the path stops a moving robot ([`docs/sim_launch_recipe.md`](docs/sim_launch_recipe.md)) | Simulation, unit tests |
+| CONTEXT tier fix | `ContextBuffer` crashed roughly 1 s after activation in every earlier on-robot trial, on an `rclpy` detail (`DiagnosticStatus.level` arrives as a one-byte `bytes` object; `int()` on it raises `ValueError`), so earlier trial results ran without a live context snapshot. The fix is a two-line type check (`src/helix_diagnosis/helix_diagnosis/context_buffer.py`), covered by tests that pin both the `bytes` and `int` forms. | Unit tests |
+| False-positive rate at idle | On an idle, stationary GO2, the 2026-04-23 trial produced 9 STOP_AND_HOLD events in seven minutes. This is the false-positive rate to assume until the detector work below lands in the shipped config. | Live GO2 graph |
+| Sense (`helix_core`, `helix_adapter`) | Stable. Hardware-validated across 8 GO2 and Jetson on-robot trials (2026-04-03 to 2026-04-23). Detector operating point measured post hoc, see below; shipped config unchanged. | Live GO2, Jetson Orin NX |
+| Sense, C++ port (`helix_sensing_cpp`) | Work in progress. 30-min parity run vs the Python 2026-04-17 plateau: RSS 42.51 MB to 19.81 MB (-53.4%), CPU 2.21% to 0.80% (-63.8%); the 46.6% RSS ratio missed the 30% design-doc target. Cross-trial comparison ([`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md)). Launch-gated (`use_cpp_anomaly=false`). | Jetson Orin NX on the live GO2 |
+| Explain (`helix_explanation`) | Work in progress. 26 unit tests green. Ships `llm_enabled=false`. | Unit tests |
 
 ## The runtime console
 
 [`dashboard/`](dashboard/) is a single-file, self-contained HTML console
 (`dashboard/helix_console.html`, no server, no build step, no network) that
-replays the Session 8 telemetry tier by tier: a fault ticks in on SENSE, the
+replays the 2026-04-23 telemetry tier by tier: a fault ticks in on SENSE, the
 rule engine's decision appears at DIAGNOSE, and the resulting zero-twist
 command stream plays out at RECOVER, alongside the two STOP_AND_HOLD windows
 and the cooldown timer that produced them. Every number on the page is read
 out of `dashboard/assets/events.json` and `rate.json`, extracted from the
-Session 8 bag, not hand-written. It also shows a bug rather than hiding it:
+2026-04-23 bag, not hand-written. It also shows a bug rather than hiding it:
 three RESUMEs in that run were rejected as `SUPPRESSED_COOLDOWN` because a
 RESUME was checked against the cooldown of the STOP it was trying to clear.
 That bag predates the fix; RESUME is now exempt from cooldown. Open it locally:
@@ -86,7 +73,7 @@ Details and data provenance: [`dashboard/README.md`](dashboard/README.md).
 
 ## The detector is blind, not twitchy
 
-The most interesting result in this repo is not that the closed loop works,
+The main result in this repo is not that the closed loop works,
 it is what [`analysis/`](analysis/) found when it finally measured the shipped
 anomaly detector instead of tuning it by feel. At `zscore_threshold: 4.0`,
 `window_size: 60` (the shipped config), replaying 62 synthetic fault
@@ -116,13 +103,13 @@ it had never been swept before this analysis.
   <img src="analysis/results/helix_selfmasking.png" width="600" alt="Why the shipped detector self-masks: the z-score decays below threshold as the sustained fault fills its own rolling window">
 </p>
 
-This is a measurement, not a shipped change: the deployed config is
-deliberately unchanged pending hardware confirmation. Read
+This is a measurement on recorded GO2 telemetry, not a shipped change: the
+deployed config is unchanged. Read
 [`analysis/README.md`](analysis/README.md) before quoting any number above.
-It states, among other caveats, that these idle baselines are roughly 6x
-quieter than Session 8 actually was (so the false-alarm figures are a lower
-bound) and that `rate_hz/utlidar_robot_odom`, the metric responsible for 5 of
-Session 8's 9 real stops, is absent from every idle capture on hand.
+It reports that these idle baselines are roughly 6x quieter than the
+2026-04-23 trial (so the false-alarm figures are a lower bound) and that
+`rate_hz/utlidar_robot_odom`, the metric responsible for 5 of that trial's
+9 real stops, appears in no idle capture analyzed.
 
 ## Architecture
 
@@ -200,17 +187,6 @@ recommends against defaulting to the newer DDS-liveliness detection path
 before it. The self-criticism is there because a repo that cannot say what it
 duplicates cannot be trusted about what it does not.
 
-## Status
-
-| Tier | State | Validation |
-|---|---|---|
-| **Sense** (`helix_core`, `helix_adapter`) | stable | Hardware-validated across 8 GO2 and Jetson lab sessions (2026-04-03 to 2026-04-23). Detector operating point measured post hoc, see above; shipped config unchanged. |
-| **Sense, C++ port** (`helix_sensing_cpp`) | work in progress | 30-min hardware parity run vs the Python Session 7 plateau: RSS 42.51 MB to 19.81 MB (-53.4%), CPU 2.21% to 0.80% (-63.8%); the 46.6% RSS ratio missed the 30% design-doc target. Cross-session, not a controlled A/B ([`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md)). Launch-gated (`use_cpp_anomaly=false`). |
-| **Context** (`helix_diagnosis.context_buffer`) | fixed, re-verify on hardware | Crashed roughly 1 s after activation in every prior session on an `rclpy` bytes/int detail. Fixed and unit-tested; not yet re-confirmed on a live GO2. |
-| **Diagnose** (`helix_diagnosis`) | work in progress | Closed loop validated in software on a live GO2 in Session 8, 14/14 hints correctly ruled. |
-| **Recover** (`helix_recovery`) | work in progress | Validated end to end in software in Session 8: 14 hints consumed, allowlist and cooldown audited, 3,064 zero-twist commands published. Caveat: `/helix/cmd_vel` had 0 downstream subscribers in that session, so STOP_AND_HOLD was a void publish. The `twist_mux` fallback now in source is validated in unit tests and simulation only, not on the robot. |
-| **Explain** (`helix_explanation`) | work in progress | 26 unit tests green. Ships `llm_enabled=false`; Jetson `llama-server` deployment pending. |
-
 Last stable release without the closed-loop stack:
 [`v0.2.1`](https://github.com/yusufdxb/helix/releases/tag/v0.2.1). Current
 closed-loop work is tagged
@@ -265,50 +241,37 @@ Target platform: Unitree GO2 quadruped with an NVIDIA Jetson Orin NX 16 GB
 companion computer. The sensing and recovery logic is platform-independent;
 adapter nodes isolate the robot-specific telemetry.
 
-Eight lab sessions (2026-04-03 to 2026-04-23) demonstrated:
+Eight on-robot trials (2026-04-03 to 2026-04-23):
 
-- HELIX lifecycle nodes running persistently on the Jetson alongside the live GO2 stack
-- A 30-minute persistent deployment with all success criteria green (Session 5)
-- A 1-hour stability run with an RSS plateau, refuting earlier leak concerns (Session 7)
-- IMU-excluded overhead: 6-node sum from 47.6% to 5.86% core CPU (-88%)
-- Real `FaultEvent` detection from LiDAR rate anomalies on the GO2 via the adapter
-- Ground-truth fault injection with ~1.8 s end-to-end detection latency
-- Algorithmic benchmarks on the Jetson Orin NX (62-64K samples/sec)
-- Session 8: end-to-end closed loop in software on a live GO2, 30 faults leading to 14
-  recovery hints (R1 STOP_AND_HOLD and R2 RESUME) leading to 14 audited
-  actions (allowlist and cooldown), 3,064 zero-twist commands with no
-  downstream subscriber, and 9 STOP_AND_HOLD events in 7m19s on an idle robot;
-  a 30-min C++ anomaly-detector parity run at RSS 42.51 MB to 19.81 MB (-53.4%)
-  and CPU 2.21% to 0.80% (-63.8%) vs the Python Session 7 plateau (RSS missed
-  the 30% design target at 46.6%)
+| Date | Trial | Setup | Result | Evidence |
+|---|---|---|---|---|
+| 2026-04-03 | 1 | PC observing the live GO2 graph with a passive adapter | Real `FaultEvent` detection from LiDAR rate anomalies on the GO2 via the adapter (4 events) | [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md) |
+| 2026-04-06 | 2 | Same setup, 3 days later; algorithmic benchmarks on the Jetson Orin NX | Detection reproduced (2 new events); Jetson benchmarks 62-64K samples/sec | [`docs/HARDWARE_EXPERIMENT_INDEX.md`](docs/HARDWARE_EXPERIMENT_INDEX.md) |
+| 2026-04-15 | 5 | HELIX lifecycle nodes running persistently on the Jetson alongside the live GO2 stack | 30-minute persistent deployment with all success criteria green; ground-truth fault injection with ~1.8 s end-to-end detection latency | [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md) |
+| 2026-04-17 | 7 | 1-hour run on the Jetson | RSS plateau, refuting earlier leak concerns; IMU-excluded overhead: 6-node sum from 47.6% to 5.86% core CPU (-88%) | [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md) |
+| 2026-04-23 | 8 | Full SENSE to RECOVER stack on the Jetson, live GO2, idle robot | Closed loop in software: 30 faults leading to 14 recovery hints (R1 STOP_AND_HOLD and R2 RESUME) leading to 14 audited actions (allowlist and cooldown), 3,064 zero-twist commands (no downstream subscriber), 9 STOP_AND_HOLD events in 7m19s | [`docs/closed_loop_demo.md`](docs/closed_loop_demo.md) |
+| 2026-04-23 | 8 | 30-min C++ anomaly-detector parity run | RSS 42.51 MB to 19.81 MB (-53.4%) and CPU 2.21% to 0.80% (-63.8%) vs the Python 2026-04-17 plateau (RSS ratio 46.6%, against the 30% design target) | [`docs/cpp_parity_summary.md`](docs/cpp_parity_summary.md) |
+
+Trials 3, 4 and 6 (2026-04-14 and 2026-04-16 among them) are recorded in the evidence document.
 
 Full evidence, scope, and limitations: [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md).
 
 ## Roadmap
 
-HELIX ships as a public repo and demo video: a working detect, decide, and
-command-recovery system that other roboticists can install and adapt; physical
-recovery on the robot is not yet demonstrated. Forward pillars:
-
-1. **Close the recovery loop physically.** `/helix/cmd_vel` is now wired
-   through a `twist_mux` fallback in source and proven in simulation; the
-   remaining step is a GO2 run showing STOP_AND_HOLD reaches the robot, not a
-   void publish. This is the single biggest gap between "proven" and "true" above.
+1. **Close the recovery loop on the robot.** `/helix/cmd_vel` is wired
+   through a `twist_mux` fallback in source and stops a moving robot in
+   simulation; the goal is a GO2 run in which STOP_AND_HOLD reaches the robot.
 2. **Ship the measured detector operating point.** The shipped
-   `zscore_threshold: 4.0, window_size: 60` is measurably blind to a
-   sustained fault (1/62 detection on a 10-sigma step); `analysis/`'s
-   proposed `3.5 / 120` is not yet the default pending a hardware
-   confirmation pass, particularly on `rate_hz/utlidar_robot_odom`, which is
-   unmeasured on idle data today.
-3. **C/C++ on the hot paths.** Python is a RAM and latency liability on the
-   Jetson at steady state. The anomaly detector port has landed; the
-   heartbeat monitor, log parser, and adapter rate-monitor follow. Target:
-   under 30% of the Python RSS baseline.
-4. **Local LLM for heal, flag, and predict.** Qwen2.5-1.5B-Instruct Q4_K_M via
-   a llama-server sidecar on the Jetson (~1.5 to 1.7 GB RSS),
-   schema-constrained JSON output, advisory only. See
-   [`docs/LLAMA_SERVER_JETSON_SETUP.md`](docs/LLAMA_SERVER_JETSON_SETUP.md) for
-   the Jetson deployment runbook.
+   `zscore_threshold: 4.0, window_size: 60` detects 1/62 sustained 10-sigma
+   steps; `analysis/`'s proposed `3.5 / 120` detects 60/62. The goal is to make
+   it the default after a GO2 confirmation run, particularly on
+   `rate_hz/utlidar_robot_odom`.
+3. **C/C++ on the hot paths and a local LLM.** Extend the C++ port (the
+   anomaly detector has landed) to the heartbeat monitor, log parser, and
+   adapter rate-monitor, targeting under 30% of the Python RSS baseline. Add
+   Qwen2.5-1.5B-Instruct Q4_K_M via a llama-server sidecar on the Jetson
+   (~1.5 to 1.7 GB RSS), schema-constrained JSON output, advisory only; see
+   [`docs/LLAMA_SERVER_JETSON_SETUP.md`](docs/LLAMA_SERVER_JETSON_SETUP.md).
 
 ## Author
 
