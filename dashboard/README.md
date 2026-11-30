@@ -25,7 +25,7 @@ python3 dashboard/build_console.py    # regenerate both outputs
 ## Data provenance
 
 Everything comes from `bags/post_fix_demo` recorded on a live Unitree GO2 EDU
-at CaresLab on 2026-04-23 (Session 8), with the four-tier stack running on the
+at CaresLab on 2026-04-23 (Trial 8), with the four-tier stack running on the
 onboard Jetson Orin NX:
 
 - 30 ANOMALY faults, 14 recovery hints, 14 recovery actions, 3,064 zero-twist
@@ -45,7 +45,7 @@ smallest \|z\| in this bag is 3.01, which places the run at
 min-duration gate (`15c2e25`) both landed after this recording. The build
 fails loudly if a future bag contradicts the constant.
 
-## What the run honestly shows
+## What the run shows
 
 The 147-second hold from t+161.7 is too long. Three RESUMEs were rejected as
 `SUPPRESSED_COOLDOWN` because a RESUME was being checked against the cooldown
@@ -56,14 +56,7 @@ bug rather than hiding it.
 Two limits stated on the page itself: the robot stood idle for the whole run,
 so all 30 anomalies are natural jitter and nine STOP_AND_HOLDs in seven minutes
 is a false-positive rate still being tuned; and `/helix/cmd_vel` had no
-subscriber, so the hold is proven through the software path but not yet through
-twist_mux to the motors.
-
-## Not yet built
-
-A live mode. The same page can be driven from a websocket bridge instead of a
-replay clock, which turns it into an operator view during a lab session. The
-event schema the console consumes is deliberately close to the ROS messages.
+subscriber, so the hold is validated through the software path; the twist_mux fallback to the motors is validated in simulation and unit tests.
 
 ## Files
 

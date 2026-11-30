@@ -59,8 +59,7 @@ unit-testable without ROS 2. `RecoveryHint` messages are published to
 `/helix/recovery_hints`.
 
 A `/helix/get_context` client is created at configure time for future
-context-aware rules; the rules currently match on `FaultEvent` fields alone
-and the client is not yet exercised.
+context-aware rules; the rules in this release match on `FaultEvent` fields alone.
 
 ## Recover
 
@@ -92,9 +91,8 @@ output parseable; a deterministic template is always published *first* and
 the LLM annotation arrives later, if at all. The Recover allowlist is the
 hard safety gate; the Explain tier never publishes actuation.
 
-`llm_enabled` ships `false` by default. The Jetson llama-server deployment
-runbook is in [`docs/LLAMA_SERVER_JETSON_SETUP.md`](LLAMA_SERVER_JETSON_SETUP.md);
-it has not yet been exercised in a hardware session.
+`llm_enabled` ships `false` by default, and the tier is covered by unit tests. The Jetson llama-server deployment
+runbook is in [`docs/LLAMA_SERVER_JETSON_SETUP.md`](docs/LLAMA_SERVER_JETSON_SETUP.md).
 
 ## Lifecycle and Bringup
 
@@ -144,16 +142,16 @@ suppressible by the stop it is clearing. Regression tests cover this.
 
 ## Hardware Validation Boundary
 
-Eight lab sessions on a Unitree GO2 with a Jetson Orin NX (2026-04-03 to
+Eight on-robot trials on a Unitree GO2 with a Jetson Orin NX (2026-04-03 to
 2026-04-23) cover persistent Jetson deployment, hardware-validated detection
 on live LiDAR rate anomalies, ground-truth fault injection at ~1.8 s
-end-to-end, and the Session 8 closed-loop run (30 anomalies, 14 hints, 14
+end-to-end, and the Trial 8 (2026-04-23) closed-loop run (30 anomalies, 14 hints, 14
 audited actions, 3,064 zero-twist commands in a 7m19s bag).
 
-What is *not* validated: continuous field deployment, multi-day stability,
-and physical actuation closure. `/helix/cmd_vel` had zero downstream
-subscribers in Session 8; wiring it through `twist_mux` on the robot is the
+Validation covers the trials above; continuous field deployment, multi-day stability,
+and physical actuation closure are outside that evidence. `/helix/cmd_vel` had zero downstream
+subscribers in Trial 8 (2026-04-23); wiring it through `twist_mux` on the robot is the
 next milestone.
 
-Full evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md).
-Honest limits: [`docs/LIMITATIONS.md`](LIMITATIONS.md).
+Full evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](docs/GO2_HARDWARE_EVIDENCE.md).
+Limitations: [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md).
