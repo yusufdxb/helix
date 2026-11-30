@@ -155,7 +155,7 @@ A passive adapter bridged 5 GO2 topic rate streams and 2 JSON state streams into
 - ~~HELIX end-to-end latency on Jetson (helix_msgs not built on Jetson)~~ → **PARTIAL: Trial 5 (2026-04-15) measured ~1.8 s /rosout → /helix/faults on Jetson under injected ERROR log**
 - Recovery or intervention actions
 - ~~Long-duration stability (>5 minutes)~~ → **VALIDATED: 20 min under concurrent load (Trial 6 (2026-04-16)); 1 hr cold-start (Trial 7 (2026-04-17)). Multi-hour / days-scale still out of scope.**
-- Performance under Jetson thermal throttling (Trial 7 (2026-04-17) peak 52.9°C, 32°C below the 85°C throttle, so not yet stressed)
+- Performance under Jetson thermal throttling (Trial 7 (2026-04-17) peak 52.9°C, 32°C below the 85°C throttle point)
 - Multi-platform attachability comparison
 
 ## Bag Inventory
