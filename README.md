@@ -8,23 +8,22 @@
 
 A recovery plane for ROS 2 robots: detect a fault, decide what to do about it, and gate the actuation that follows. It has been run on a live Unitree GO2 with a Jetson Orin NX companion computer.
 
-<p align="center">
-  <a href="https://youtu.be/PbKXB91-NSY">
-    <img src="https://img.youtube.com/vi/PbKXB91-NSY/maxresdefault.jpg" width="300" alt="HELIX demo: detect, decide, and publish a recovery command on a live GO2">
-  </a>
-</p>
-
-## Headline result
-
-**An injected error-log fault on the live GO2 stack, detected end to end in about 1.8 s by a ROS 2 monitoring, diagnosis and audited-recovery layer.**
+**An injected error-log fault on the live GO2 stack, detected in about 1.8 s.**
 
 One controlled /rosout error-log injection, sensing tier only, in a 12-minute run in one on-robot trial, HELIX on the GO2's Jetson Orin NX beside the live stack. Two physical faults in the same run, a covered LiDAR and an unplugged microphone, were not detected. Eight bounded on-robot trials in all.
+
+<p align="center">
+  <a href="https://youtu.be/PbKXB91-NSY">
+    <img src="https://img.youtube.com/vi/PbKXB91-NSY/maxresdefault.jpg" width="700" alt="HELIX demo: detect, decide, and publish a recovery command on a live GO2">
+  </a>
+</p>
 
 ## What it does
 
 - Senses faults from heartbeats, metric anomalies and error-log patterns.
 - Diagnoses them with four rules that turn a fault into a recovery hint.
-- Publishes recovery commands as the only publisher of `/helix/cmd_vel`, gated by an enable flag, a per-fault cooldown and an action allowlist; an optional local language model explains faults (advisory).
+- Publishes recovery commands as the only publisher of `/helix/cmd_vel`, gated by an enable flag, a per-fault cooldown and an action allowlist.
+- Explains faults with an optional local language model (advisory).
 
 ## Results
 
@@ -75,8 +74,8 @@ The diagram and package table are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) 
 ## Limitations
 
 - The covered LiDAR and the unplugged microphone were not detected: HELIX only sees signals an adapter bridges into it.
-- Recovery commands were verified at the publisher only; no downstream subscriber, and the GO2 run of the `twist_mux` fallback has not been done.
-- The shipped detector config misses most sustained faults in synthetic tests, and carried 9 stop events in seven minutes on an idle robot.
+- Recovery commands were verified at the publisher only: nothing downstream subscribed, and the `twist_mux` fallback has not been run on the GO2.
+- The shipped detector config misses most sustained faults in synthetic tests, and produced 9 stop events in seven minutes on an idle robot.
 - Results come from one robot, short runs, and single trials; the 1.8 s figure is one injection.
 
 ## Documentation
