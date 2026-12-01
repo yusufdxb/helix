@@ -1,0 +1,20 @@
+# Validation
+
+Evidence per component, with the environment it was observed in. Moved from the front-page README. Trials are listed in [RESULTS.md](RESULTS.md); full limitations are in [LIMITATIONS.md](LIMITATIONS.md).
+
+## Evidence per component
+
+- **Closed loop, SENSE to RECOVER**. Evidence: A fault enters at SENSE, a rule in DIAGNOSE (R1 to R4) turns it into a `RecoveryHint`, and RECOVER emits an audited, allowlisted, cooldown-gated action. The 2026-04-23 trial reproduced this 14 times with no allowlist or cooldown violation (14/14 hints correctly ruled); Environment: Live GO2 graph, Jetson Orin NX; software path up to the published recovery command
+- **Recovery command output**. Evidence: 14 hints consumed, 14 audited actions, 3,064 zero-twist commands published on `/helix/cmd_vel` (0 downstream subscribers on that topic in the 2026-04-23 trial, so the command is verified at the publisher); Environment: Live GO2 graph, Jetson Orin NX
+- **`twist_mux` fallback for STOP_AND_HOLD**. Evidence: The source routes the command through a `twist_mux` fallback (`helix_closedloop.launch.py`); the path stops a moving robot in simulation ([`docs/sim_launch_recipe.md`](sim_launch_recipe.md)); the GO2 run is item 1 on the [Roadmap](DEVELOPMENT.md); Environment: Simulation, unit tests
+- **CONTEXT tier fix**. Evidence: `ContextBuffer` crashed roughly 1 s after activation in every earlier on-robot trial, on an `rclpy` detail (`DiagnosticStatus.level` arrives as a one-byte `bytes` object; `int()` on it raises `ValueError`), so earlier trial results ran without a live context snapshot. The fix is a two-line type check (`src/helix_diagnosis/helix_diagnosis/context_buffer.py`), covered by unit tests that pin both the `bytes` and `int` forms; Environment: Unit tests
+- **False-positive rate at idle**. Evidence: On an idle, stationary GO2, the 2026-04-23 trial produced 9 STOP_AND_HOLD events in seven minutes with the shipped detector config, the false-positive rate that config carries; Environment: Live GO2 graph
+- **Sense (`helix_core`, `helix_adapter`)**. Evidence: Stable. Hardware-validated across 8 bounded GO2 and Jetson on-robot trials (2026-04-03 to 2026-04-23). Detector operating point measured post hoc, see [RESULTS.md](RESULTS.md); shipped config unchanged; Environment: Live GO2, Jetson Orin NX
+- **Sense, C++ port (`helix_sensing_cpp`)**. Evidence: 30-min parity run vs the Python 2026-04-17 plateau: RSS 42.51 MB to 19.81 MB (-53.4%), CPU 2.21% to 0.80% (-63.8%); the 46.6% RSS ratio missed the 30% design-doc target. Cross-trial comparison ([`docs/cpp_parity_summary.md`](cpp_parity_summary.md)). Launch-gated (`use_cpp_anomaly=false`); Environment: Jetson Orin NX on the live GO2
+- **Diagnose (`helix_diagnosis`)**. Evidence: Closed loop validated in software on a live GO2 in the 2026-04-23 trial, 14/14 hints correctly ruled; Environment: Live GO2 graph, Jetson Orin NX
+- **Recover (`helix_recovery`)**. Evidence: Validated through the software path in the 2026-04-23 trial: 14 hints consumed, allowlist and cooldown audited, 3,064 zero-twist commands published on `/helix/cmd_vel` (0 downstream subscribers). The `twist_mux` fallback is validated in unit tests and simulation; Environment: Live GO2 graph, simulation, unit tests
+- **Explain (`helix_explanation`)**. Evidence: 26 unit tests green. Ships `llm_enabled=false`, advisory only; the Jetson `llama-server` sidecar is item 3 on the [Roadmap](DEVELOPMENT.md); Environment: Unit tests
+
+## Undetected physical faults in the injection trial
+
+In the 12-minute ground-truth injection run, one `/rosout` error-log injection was detected in about 1.8 s. Two physical faults in the same run, a LiDAR covered for about 41 s and a USB microphone unplugged for about 35 s, produced 0 FaultEvents and were not detected: without an adapter bridging those signals into HELIX, they are invisible. A 10000-message flood on an unrelated topic also produced 0 faults. Details: [GO2_HARDWARE_EVIDENCE.md](GO2_HARDWARE_EVIDENCE.md) (section 10) and [LIMITATIONS.md](LIMITATIONS.md).
