@@ -18,13 +18,13 @@ A recovery plane for ROS 2 robots: detect a fault, decide what to do about it, a
 
 **An injected error-log fault on the live GO2 stack, detected end to end in about 1.8 s by a ROS 2 monitoring, diagnosis and audited-recovery layer.**
 
-One controlled /rosout error-log injection in a 12-minute run in one on-robot trial, HELIX on the GO2's Jetson Orin NX beside the live stack. Two physical faults in the same run, a covered LiDAR and an unplugged microphone, were not detected. Eight bounded on-robot trials in all.
+One controlled /rosout error-log injection, sensing tier only, in a 12-minute run in one on-robot trial, HELIX on the GO2's Jetson Orin NX beside the live stack. Two physical faults in the same run, a covered LiDAR and an unplugged microphone, were not detected. Eight bounded on-robot trials in all.
 
 ## What it does
 
 - Senses faults from heartbeats, metric anomalies and error-log patterns.
 - Diagnoses them with four rules that turn a fault into a recovery hint.
-- Recovers through the only publisher of `/helix/cmd_vel`, gated by an enable flag, a per-fault cooldown and an action allowlist; an optional local language model explains faults (advisory).
+- Publishes recovery commands as the only publisher of `/helix/cmd_vel`, gated by an enable flag, a per-fault cooldown and an action allowlist; an optional local language model explains faults (advisory).
 
 ## Results
 
@@ -34,8 +34,8 @@ One controlled /rosout error-log injection in a 12-minute run in one on-robot tr
 | Faults, recovery hints, audited actions | 30, 14, 14 | Idle GO2, software path |
 | Zero-twist commands published | 3,064 | Idle GO2, no subscriber |
 | Sustained 10-sigma steps detected, shipped config | 1 of 62 | Synthetic faults, recorded telemetry |
-| Same steps, proposed config | 60 of 62 | Synthetic faults, recorded telemetry |
-| C++ port memory, Python to C++ | 42.51 to 19.81 MB | 30-minute parity run |
+| Same steps, proposed config | 60 of 62 | Synthetic faults; config not shipped |
+| C++ port memory, Python to C++ | 42.51 to 19.81 MB | Orin; Python from a separate run |
 
 ## Quick start
 
@@ -45,19 +45,20 @@ git clone https://github.com/yusufdxb/helix.git
 cd ~/helix_ws && source /opt/ros/humble/setup.bash
 colcon build --symlink-install && source install/setup.bash
 ros2 launch helix_bringup helix_sensing.launch.py   # sensing stack
-ros2 run helix_bringup fault_injector               # second terminal
+ros2 run helix_bringup helix_fault_injector        # second terminal
 ```
 
-`fault_injector` is a demo node that publishes test faults. More commands, including the detector analysis, are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+`helix_fault_injector` is a demo node that publishes test faults. More commands, including the detector analysis, are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Architecture
 
-Four ROS 2 lifecycle tiers, in order:
+Four ROS 2 lifecycle tiers, plus an advisory sidecar:
 
 - SENSE: `helix_core`, `helix_adapter`, and the C++ port `helix_sensing_cpp`.
-- DIAGNOSE: `helix_diagnosis`, with a context buffer and rules R1 to R4.
+- CONTEXT: a buffer in `helix_diagnosis` holding recent logs and metrics.
+- DIAGNOSE: `helix_diagnosis`, rules R1 to R4.
 - RECOVER: `helix_recovery`, with a safety envelope.
-- EXPLAIN: `helix_explanation`, advisory.
+- EXPLAIN (sidecar, not a tier in the chain): `helix_explanation` reads `/helix/faults`; advisory.
 
 The diagram and package table are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -65,7 +66,7 @@ The diagram and package table are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) 
 
 | Component | Evidence | Environment |
 |---|---|---|
-| Sense | Eight bounded on-robot trials | GO2, Jetson Orin NX |
+| Sense | Eight bounded on-robot trials | GO2; PC and Jetson Orin NX |
 | Diagnose | 14 of 14 hints correctly ruled | GO2 graph, software path |
 | Recover | Audited; `twist_mux` fallback in simulation only | GO2 graph; simulation |
 | Explain | 26 unit tests | Unit tests |

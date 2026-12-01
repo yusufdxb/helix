@@ -12,7 +12,7 @@ Eight on-robot trials (2026-04-03 to 2026-04-23):
 
 - **2026-04-03**. Trial: 1; Setup: PC observing the live GO2 graph with a passive adapter; Result: Real `FaultEvent` detection from LiDAR rate anomalies on the GO2 via the adapter (4 events); Evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md)
 - **2026-04-06**. Trial: 2; Setup: Same setup, 3 days later; algorithmic benchmarks on the Jetson Orin NX; Result: Detection reproduced (2 new events); Jetson benchmarks reproduced within 1% of Trial 1 (62-64K samples/sec across Trials 1 and 7); Evidence: [`docs/HARDWARE_EXPERIMENT_INDEX.md`](HARDWARE_EXPERIMENT_INDEX.md)
-- **2026-04-15**. Trial: 5; Setup: HELIX lifecycle nodes running persistently on the Jetson alongside the live GO2 stack; Result: 30-minute persistent deployment with all success criteria green; ground-truth fault injection with ~1.8 s end-to-end detection latency; Evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md)
+- **2026-04-15**. Trial: 5; Setup: HELIX lifecycle nodes running persistently on the Jetson alongside the live GO2 stack; Result: 30-minute persistent deployment with all success criteria green; separate 12-minute ground-truth injection run: ~1.8 s end-to-end detection latency, sensing tier only (3 `helix_core` nodes, no adapters, diagnosis or recovery); Evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md)
 - **2026-04-17**. Trial: 7; Setup: 1-hour run on the Jetson; Result: RSS plateau, refuting earlier leak concerns; IMU-excluded overhead: 6-node sum from 47.6% to 5.86% core CPU (-88%); Evidence: [`docs/GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md)
 - **2026-04-23**. Trial: 8; Setup: Full SENSE to RECOVER stack on the Jetson, live GO2, idle robot; Result: Closed loop in software: 30 faults leading to 14 recovery hints (R1 STOP_AND_HOLD and R2 RESUME) leading to 14 audited actions (allowlist and cooldown), 3,064 zero-twist commands (no downstream subscriber), 9 STOP_AND_HOLD events in 7m19s; Evidence: [`docs/closed_loop_demo.md`](closed_loop_demo.md)
 - **2026-04-23**. Trial: 8; Setup: 30-min C++ anomaly-detector parity run; Result: RSS 42.51 MB to 19.81 MB (-53.4%) and CPU 2.21% to 0.80% (-63.8%) vs the Python 2026-04-17 plateau (RSS ratio 46.6%, against the 30% design target); Evidence: [`docs/cpp_parity_summary.md`](cpp_parity_summary.md)
@@ -32,7 +32,7 @@ Six benchmarks evaluate the sensing components.
 - **GO2 attachability**. Key Result: 1/4 HELIX inputs natively available; 54 topics adaptable; ROS 2?: No
 - **Adapter-based detection**. Key Result: 4 real FaultEvents from a live GO2 LiDAR rate anomaly; ROS 2?: Yes
 
-Full results, methodology, and caveats: [RESULTS.md](RESULTS.md). Known
+Full results, methodology, and caveats: [RESULTS.md](../RESULTS.md). Known
 limitations: [`docs/LIMITATIONS.md`](LIMITATIONS.md).
 
 ## The detector is blind, not twitchy
