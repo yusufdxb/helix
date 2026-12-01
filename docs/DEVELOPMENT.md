@@ -67,7 +67,7 @@ source install/setup.bash
 ros2 launch helix_bringup helix_sensing.launch.py
 
 # inject faults (separate terminal)
-ros2 run helix_bringup fault_injector
+ros2 run helix_bringup helix_fault_injector
 
 # standalone benchmarks (no ROS 2 required)
 python3 benchmark_helix.py
@@ -110,7 +110,7 @@ closed-loop work is tagged
 - **`helix_diagnosis`**. Language: Python; Tier: Context, Diagnose; Contents: `context_buffer` (rosout ring + metric/health snapshot), `diagnosis_node` (IDLE / STOP_AND_HOLD state machine), pure-function `rules`
 - **`helix_recovery`**. Language: Python; Tier: Recover; Contents: `recovery_node` with `SafetyEnvelope` (enable, cooldown, allowlist). Only publisher of `cmd_vel`.
 - **`helix_explanation`**. Language: Python; Tier: Explain; Contents: `llm_explainer` and `llm_client`: llama-server sidecar client, `response_format: json_schema`, ThreadPoolExecutor, deterministic fallback. Advisory only.
-- **`helix_bringup`**. Language: Python; Tier: Ops; Contents: Launch files, YAML config, `fault_injector`
+- **`helix_bringup`**. Language: Python; Tier: Ops; Contents: Launch files, YAML config, `helix_fault_injector` (module `fault_injector`)
 
 ## Testing
 
