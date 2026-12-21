@@ -319,7 +319,11 @@ def run_case(case: str, log_dir: Path) -> dict:
                 unhealthy_authorization = rec.authorization()
                 out['checks']['unhealthy_release_refused'] = not rec.call_release()['ok']
         else:
-            out['checks']['no_request_after_kill'] = not after
+            # Receipt times: a Move published just before the kill can arrive just
+            # after it. A live sink sends every 20 ms or less while moving, so
+            # anything it sent after the kill would show up past this margin.
+            out['checks']['no_request_after_kill'] = not [
+                e for e in after if e['t'] - t_kill > 0.010]
             out['notes'].append('nothing publishes /api/sport/request once the sink is gone; '
                                 'physical controller behavior remains unmeasured')
         if case in ('detector', 'supervisor'):
