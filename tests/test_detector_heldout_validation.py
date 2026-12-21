@@ -104,10 +104,38 @@ def test_native_launch_detector_overrides_match_heldout_chosen():
             assert actual == expected, (key, actual, expected)
 
 
-def test_ros_free_cdr_bag_loader_reads_heldout_native_capture():
-    bag_dir = REPO_ROOT / "hardware_eval_20261017" / "native_partial" / "bag"
+def test_ros_free_cdr_bag_loader_reads_a_recorded_bag():
+    bag_dir = (
+        REPO_ROOT / "hardware_eval_20261006" / "bags" / "loaded_standing_observe")
     samples = detector_eval.load_bag(bag_dir)
     assert len(samples) > 1000
     metrics = {m for _, m, _ in samples}
     assert "rate_hz/utlidar_cloud" in metrics
     assert "rate_hz/utlidar_robot_odom" in metrics
+
+
+ROUND3 = REPO_ROOT / "analysis" / "results" / "detector_eval_round3_heldout.json"
+
+
+def test_round3_verdicts_follow_from_the_scores():
+    import heldout_round3
+    report = json.loads(ROUND3.read_text(encoding="utf-8"))
+    native = report["heldout"]["native"]
+    assert report["criterion_a_native_config"] == heldout_round3.verdict(native)
+    assert report["criterion_a_native_config"]["passed"]
+    assert not any(v["passed"] for v in report["criterion_b_std_floor_abs"].values())
+    # Round 3 scored what the launch file ships, and std_floor_abs stays off.
+    overrides = _load_detector_overrides_ast()
+    assert "std_floor_abs" not in overrides
+    for key, value in native["config"].items():
+        if key in overrides:
+            assert overrides[key] == value, key
+
+
+def test_round3_shares_no_capture_with_earlier_rounds():
+    import heldout_round3
+    used = json.loads(HELDOUT_REPORT.read_text(encoding="utf-8"))
+    assert not set(heldout_round3.CAPTURES) & set(used["dev_sources"] + used["heldout_sources"])
+    digests = {json.loads(p.read_text())["raw_sha256"]
+               for p in (REPO_ROOT / "analysis" / "data").glob("metrics_oct*.json")}
+    assert len(digests) == 5

@@ -34,7 +34,8 @@
 //     as a fault, while std_floor_abs protects near-zero stationary metrics
 //     (such as pose/displacement_rate_m_s on a standing or lying robot) where
 //     std_floor_rel*|mean| approaches zero. Either floor makes a flat window
-//     evaluable.
+//     evaluable. std_floor_abs failed its held-out test (docs/DETECTOR_EVAL.md,
+//     Round 3): leave it at 0.
 //   * duration_tolerance_s: the duration gate passes at
 //     elapsed + tolerance >= min_anomaly_duration_s. With samples on a fixed
 //     0.5 s grid a 2.0 s gate sits exactly on a sample, and sub-ms jitter

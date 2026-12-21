@@ -254,7 +254,7 @@
  },
  "detector_round2": {
   "kind": "DEV + HELD-OUT PASS (short)",
-  "source": "analysis/results/detector_eval_round2_dev.json",
+  "source": "analysis/results/detector_eval_round2_heldout.json",
   "dev_hours": 1.057,
   "dev_sources": [
    "apr06_extended_5min",

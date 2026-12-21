@@ -1,0 +1,904 @@
+{
+ "protocol": "docs/DETECTOR_EVAL.md, Round 3; scored once, nothing selected",
+ "heldout": {
+  "shipped_z4_w60": {
+   "config": {
+    "name": "shipped_z4_w60",
+    "zscore_threshold": 4.0,
+    "window_size": 60,
+    "consecutive_trigger": 3,
+    "min_anomaly_duration_s": 2.0,
+    "emit_cooldown_s": 1.0,
+    "freeze_baseline": 0,
+    "std_floor_rel": 0.0,
+    "duration_tolerance_s": 0.0,
+    "clear_samples": 4,
+    "clear_zscore": 0.0,
+    "anchor_tolerance_rel": 0.0
+   },
+   "false_alarms": {
+    "oct09_passive_with_motion": {
+     "duration_s": 336.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 1,
+     "all_fault_episodes_per_h": 10.71,
+     "by_metric": {
+      "rate_hz/sportmodestate": 2
+     }
+    },
+    "oct17_evening_passive_lying": {
+     "duration_s": 928.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 0,
+     "all_fault_episodes_per_h": 0.0,
+     "by_metric": {}
+    }
+   },
+   "detection": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 54,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.5,
+      2.5
+     ]
+    },
+    "collapse_75": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 54,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.5,
+      2.5
+     ]
+    },
+    "death": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      6.5,
+      6.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ]
+    },
+    "drift_70": {
+     "n": 54,
+     "detected": 19,
+     "tpr": 0.3519,
+     "false_clears_during_fault": 19,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      4.75,
+      5.0
+     ]
+    },
+    "slowdrift_70": {
+     "n": 27,
+     "detected": 0,
+     "tpr": 0.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      null
+     ]
+    }
+   },
+   "recovery": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 54,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.5,
+      2.5
+     ],
+     "cleared": 0,
+     "clear_latency_median_s_by_source": [
+      null,
+      null
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    }
+   },
+   "stop_false_alarms_per_h": 0.0,
+   "stop_false_alarm_episodes": 0,
+   "idle_hours": 0.3511
+  },
+  "proposed_z3.5_w120": {
+   "config": {
+    "name": "proposed_z3.5_w120",
+    "zscore_threshold": 3.5,
+    "window_size": 120,
+    "consecutive_trigger": 3,
+    "min_anomaly_duration_s": 2.0,
+    "emit_cooldown_s": 1.0,
+    "freeze_baseline": 0,
+    "std_floor_rel": 0.0,
+    "duration_tolerance_s": 0.0,
+    "clear_samples": 4,
+    "clear_zscore": 0.0,
+    "anchor_tolerance_rel": 0.0
+   },
+   "false_alarms": {
+    "oct09_passive_with_motion": {
+     "duration_s": 336.0,
+     "stop_fault_episodes": 1,
+     "stop_fault_episodes_per_h": 10.71,
+     "all_fault_episodes": 3,
+     "all_fault_episodes_per_h": 32.14,
+     "by_metric": {
+      "rate_hz/sportmodestate": 7,
+      "rate_hz/utlidar_robot_odom": 1
+     }
+    },
+    "oct17_evening_passive_lying": {
+     "duration_s": 928.0,
+     "stop_fault_episodes": 1,
+     "stop_fault_episodes_per_h": 3.88,
+     "all_fault_episodes": 1,
+     "all_fault_episodes_per_h": 3.88,
+     "by_metric": {
+      "rate_hz/utlidar_robot_odom": 1
+     }
+    }
+   },
+   "detection": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 50,
+     "tpr": 0.9259,
+     "false_clears_during_fault": 50,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      2.5,
+      2.5
+     ]
+    },
+    "collapse_75": {
+     "n": 54,
+     "detected": 50,
+     "tpr": 0.9259,
+     "false_clears_during_fault": 50,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      2.5,
+      2.5
+     ]
+    },
+    "death": {
+     "n": 54,
+     "detected": 50,
+     "tpr": 0.9259,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      6.5,
+      6.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 50,
+     "tpr": 0.9259,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ]
+    },
+    "drift_70": {
+     "n": 54,
+     "detected": 48,
+     "tpr": 0.8889,
+     "false_clears_during_fault": 48,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      5.5,
+      5.0
+     ]
+    },
+    "slowdrift_70": {
+     "n": 27,
+     "detected": 7,
+     "tpr": 0.2593,
+     "false_clears_during_fault": 7,
+     "faults_before_onset": 1,
+     "latency_median_s_by_source": [
+      15.5
+     ]
+    }
+   },
+   "recovery": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 50,
+     "tpr": 0.9259,
+     "false_clears_during_fault": 50,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      2.5,
+      2.5
+     ],
+     "cleared": 0,
+     "clear_latency_median_s_by_source": [
+      null,
+      null
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 50,
+     "tpr": 0.9259,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 4,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ],
+     "cleared": 50,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    }
+   },
+   "stop_false_alarms_per_h": 5.7,
+   "stop_false_alarm_episodes": 2,
+   "idle_hours": 0.3511
+  },
+  "native": {
+   "config": {
+    "name": "native",
+    "zscore_threshold": 4.0,
+    "window_size": 60,
+    "consecutive_trigger": 3,
+    "min_anomaly_duration_s": 1.0,
+    "emit_cooldown_s": 1.0,
+    "freeze_baseline": 1,
+    "std_floor_rel": 0.02,
+    "duration_tolerance_s": 0.25,
+    "clear_samples": 4,
+    "clear_zscore": 0.0,
+    "anchor_tolerance_rel": 0.1,
+    "std_floor_abs": 0.0
+   },
+   "false_alarms": {
+    "oct09_passive_with_motion": {
+     "duration_s": 336.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 4,
+     "all_fault_episodes_per_h": 42.86,
+     "by_metric": {
+      "pose/displacement_rate_m_s": 35
+     }
+    },
+    "oct17_evening_passive_lying": {
+     "duration_s": 928.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 0,
+     "all_fault_episodes_per_h": 0.0,
+     "by_metric": {}
+    }
+   },
+   "detection": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "collapse_75": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ]
+    },
+    "death": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      5.5,
+      5.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "drift_70": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      21.5,
+      21.25
+     ]
+    },
+    "slowdrift_70": {
+     "n": 27,
+     "detected": 27,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      102.0
+     ]
+    }
+   },
+   "recovery": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    }
+   },
+   "stop_false_alarms_per_h": 0.0,
+   "stop_false_alarm_episodes": 0,
+   "idle_hours": 0.3511
+  },
+  "native_abs0.005": {
+   "config": {
+    "name": "native_abs0.005",
+    "zscore_threshold": 4.0,
+    "window_size": 60,
+    "consecutive_trigger": 3,
+    "min_anomaly_duration_s": 1.0,
+    "emit_cooldown_s": 1.0,
+    "freeze_baseline": 1,
+    "std_floor_rel": 0.02,
+    "duration_tolerance_s": 0.25,
+    "clear_samples": 4,
+    "clear_zscore": 0.0,
+    "anchor_tolerance_rel": 0.1,
+    "std_floor_abs": 0.005
+   },
+   "false_alarms": {
+    "oct09_passive_with_motion": {
+     "duration_s": 336.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 3,
+     "all_fault_episodes_per_h": 32.14,
+     "by_metric": {
+      "pose/displacement_rate_m_s": 12
+     }
+    },
+    "oct17_evening_passive_lying": {
+     "duration_s": 928.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 0,
+     "all_fault_episodes_per_h": 0.0,
+     "by_metric": {}
+    }
+   },
+   "detection": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "collapse_75": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ]
+    },
+    "death": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      5.5,
+      5.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "drift_70": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      21.5,
+      21.25
+     ]
+    },
+    "slowdrift_70": {
+     "n": 27,
+     "detected": 27,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      102.0
+     ]
+    }
+   },
+   "recovery": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    }
+   },
+   "stop_false_alarms_per_h": 0.0,
+   "stop_false_alarm_episodes": 0,
+   "idle_hours": 0.3511
+  },
+  "native_abs0.01": {
+   "config": {
+    "name": "native_abs0.01",
+    "zscore_threshold": 4.0,
+    "window_size": 60,
+    "consecutive_trigger": 3,
+    "min_anomaly_duration_s": 1.0,
+    "emit_cooldown_s": 1.0,
+    "freeze_baseline": 1,
+    "std_floor_rel": 0.02,
+    "duration_tolerance_s": 0.25,
+    "clear_samples": 4,
+    "clear_zscore": 0.0,
+    "anchor_tolerance_rel": 0.1,
+    "std_floor_abs": 0.01
+   },
+   "false_alarms": {
+    "oct09_passive_with_motion": {
+     "duration_s": 336.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 3,
+     "all_fault_episodes_per_h": 32.14,
+     "by_metric": {
+      "pose/displacement_rate_m_s": 9
+     }
+    },
+    "oct17_evening_passive_lying": {
+     "duration_s": 928.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 0,
+     "all_fault_episodes_per_h": 0.0,
+     "by_metric": {}
+    }
+   },
+   "detection": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "collapse_75": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ]
+    },
+    "death": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      5.5,
+      5.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "drift_70": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      21.5,
+      21.25
+     ]
+    },
+    "slowdrift_70": {
+     "n": 27,
+     "detected": 27,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      102.0
+     ]
+    }
+   },
+   "recovery": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    }
+   },
+   "stop_false_alarms_per_h": 0.0,
+   "stop_false_alarm_episodes": 0,
+   "idle_hours": 0.3511
+  },
+  "native_abs0.02": {
+   "config": {
+    "name": "native_abs0.02",
+    "zscore_threshold": 4.0,
+    "window_size": 60,
+    "consecutive_trigger": 3,
+    "min_anomaly_duration_s": 1.0,
+    "emit_cooldown_s": 1.0,
+    "freeze_baseline": 1,
+    "std_floor_rel": 0.02,
+    "duration_tolerance_s": 0.25,
+    "clear_samples": 4,
+    "clear_zscore": 0.0,
+    "anchor_tolerance_rel": 0.1,
+    "std_floor_abs": 0.02
+   },
+   "false_alarms": {
+    "oct09_passive_with_motion": {
+     "duration_s": 336.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 3,
+     "all_fault_episodes_per_h": 32.14,
+     "by_metric": {
+      "pose/displacement_rate_m_s": 7
+     }
+    },
+    "oct17_evening_passive_lying": {
+     "duration_s": 928.0,
+     "stop_fault_episodes": 0,
+     "stop_fault_episodes_per_h": 0.0,
+     "all_fault_episodes": 0,
+     "all_fault_episodes_per_h": 0.0,
+     "by_metric": {}
+    }
+   },
+   "detection": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "collapse_75": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      3.0,
+      3.0
+     ]
+    },
+    "death": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      5.5,
+      5.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ]
+    },
+    "drift_70": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      21.5,
+      21.25
+     ]
+    },
+    "slowdrift_70": {
+     "n": 27,
+     "detected": 27,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      102.0
+     ]
+    }
+   },
+   "recovery": {
+    "collapse_50": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    },
+    "death_s1": {
+     "n": 54,
+     "detected": 54,
+     "tpr": 1.0,
+     "false_clears_during_fault": 0,
+     "faults_before_onset": 0,
+     "latency_median_s_by_source": [
+      2.0,
+      2.0
+     ],
+     "cleared": 54,
+     "clear_latency_median_s_by_source": [
+      1.5,
+      1.5
+     ]
+    }
+   },
+   "stop_false_alarms_per_h": 0.0,
+   "stop_false_alarm_episodes": 0,
+   "idle_hours": 0.3511
+  }
+ },
+ "criterion_a_native_config": {
+  "checks": {
+   "zero_stop_false_alarms": true,
+   "tpr_at_least_0.95_every_model": true,
+   "zero_false_clears": true
+  },
+  "passed": true
+ },
+ "criterion_b_std_floor_abs": {
+  "0.005": {
+   "pose_records": {
+    "oct09_passive_with_motion": [
+     35,
+     12
+    ],
+    "oct17_evening_passive_lying": [
+     0,
+     0
+    ]
+   },
+   "rate_results_unchanged": true,
+   "passed": false
+  },
+  "0.01": {
+   "pose_records": {
+    "oct09_passive_with_motion": [
+     35,
+     9
+    ],
+    "oct17_evening_passive_lying": [
+     0,
+     0
+    ]
+   },
+   "rate_results_unchanged": true,
+   "passed": false
+  },
+  "0.02": {
+   "pose_records": {
+    "oct09_passive_with_motion": [
+     35,
+     7
+    ],
+    "oct17_evening_passive_lying": [
+     0,
+     0
+    ]
+   },
+   "rate_results_unchanged": true,
+   "passed": false
+  }
+ }
+}

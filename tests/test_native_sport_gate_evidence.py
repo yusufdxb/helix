@@ -1,16 +1,18 @@
 """Recheck safety claims against the committed native simulation trace."""
+import gzip
 import json
 from pathlib import Path
 
 import pytest
 
-RESULT = json.loads((Path(__file__).resolve().parents[1] /
-                     'results/native_sport_gate_integration_sim.json').read_text())
+PATH = Path(__file__).resolve().parents[1] / 'results/native_sport_gate_integration_sim.json'
+RESULT = json.loads(PATH.read_text())
+EVENTS = json.loads(gzip.decompress(PATH.with_suffix('.events.json.gz').read_bytes()))
 
 
 @pytest.mark.parametrize('case', RESULT['cases'], ids=lambda c: c['case'])
 def test_native_trace_has_no_unauthorized_move(case):
-    events = case['events']
+    events = EVENTS[case['case']]
     assert case['passed'] and all(case['checks'].values())
     assert not any(e['kind'] == 'unauthorized_move' for e in events)
     assert RESULT['hardware_motion'] is False

@@ -57,11 +57,14 @@ stayed empty.
 - `pybaseline/procs.jsonl`: one sample per process per 5 s (pid, cpu_pct,
   rss_kb, threads, context switches), followed by a summary line.
   `cpu_pct` is null on the first sample of each process.
-- `pybaseline/bag/`: rosbag2 (sqlite3). `/helix/metrics` 50415,
-  `/helix/hold` 36018, `/helix/node_health` 1801 and `/helix/faults` 1
-  messages, plus the other HELIX topics.
 - `pybaseline/load.txt`: load average and thermal zone 0 every 30 s.
-- `pybaseline/stack.log`, `sink.log`, `run.log`, `bag.log`, `lifecycle_state.txt`, `env.txt`.
+- `run.log`, `lifecycle_state.txt`, `env.txt`.
+
+Raw bags and process logs are private and not in this repository;
+`removed_raw_files.sha256` identifies them. What was derived from them:
+- `analysis/data/metrics_oct17_*.json`: the `/helix/metrics` streams.
+- `native_stop/<run>.json`: see below.
+- The baseline sink log had 1787 StopMove lines, all `sent_to_robot=False`.
 
 Recorded with `scripts/hw/py_baseline.sh <build dir> 1800`, which uses
 `scripts/hw/proc_sampler.py`. The DDS config path in the committed script is
@@ -76,28 +79,29 @@ about 20:31Z) was lost when the Orin dropped off the network.
 - Build 1254bbe, 22:40:37Z to 22:51:17Z, robot lying.
 - 6 processes, 7.35 % of one core, 91.5 MB (per-PID means, same sampler).
 - 0 messages on `/helix/faults`.
-- `bag/` is a held-out capture for detector round 2.
+- Its metrics are a held-out capture for detector round 2.
 
 `native_partial/` is an earlier native run:
 - Build 1254bbe, 22:25:48Z, robot standing.
 - Stopped after 175 s of samples to free the robot for the motion trials.
 - 6 processes, 7.06 % of one core, 83.5 MB (per-PID means, same sampler).
-- `bag/` holds the HELIX topics. It is the held-out capture for detector
-  round 2 (`docs/DETECTOR_EVAL.md`).
+- Its metrics are the other held-out capture for detector round 2
+  (`docs/DETECTOR_EVAL.md`).
 
 ## Armed stop test
 
 `native_stop/` holds every armed run of `scripts/hw/native_stop_hw.sh`
-(ack, then motion), passes and failures alike. Each run has:
-- `evidence/evidence.json`: every check and the full event log.
-- `bag/`: sport request/response, SportModeState, `/utlidar/robot_odom`
-  (the same state estimate as SportModeState, not a second sensor) and the
-  HELIX topics.
-- The `odom_still` check in these evidence files is labelled "independent
-  sensor". That label is wrong and is kept as recorded; the runner's label
-  was corrected after these runs.
-- the stack, run and bag logs.
+(ack, then motion), passes and failures alike, as one JSON file written by
+`scripts/hw/stop_run_reduce.py`:
+- every check and verdict of the runner, and its low-rate events (requests,
+  fault, hold, acknowledgments, release);
+- counts of all Sport API requests and responses in the raw bag. Only api ids
+  1003 (StopMove) and 1008 (Move) occur; 1001 (Damp) never does.
 
-Run 221913 failed before the stack came up, so its bag was dropped.
-`scripts/hw/stop_bag_check.py <run>/bag` re-checks a bag without the
-runner's recorder. Results: `docs/NATIVE_RUNTIME.md`.
+The speed and position samples of the motion runs, from 0.1 s before the first
+Move to 4 s after it, are in `tests/fixtures/stop_guard_20261017.json`.
+
+The `odom_still` check is labelled "independent sensor" in these records. That
+is wrong (`/utlidar/robot_odom` carries the same estimate as SportModeState)
+and is kept as recorded. Run 221913 failed before the stack came up and has no
+bag. Results: `docs/NATIVE_RUNTIME.md`.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import gzip
 import json
 import os
 import signal
@@ -418,6 +419,16 @@ def run_case(case, directory, restart_count=2):
     return out
 
 
+def write_result(out: Path, output: dict) -> None:
+    """Verdicts, checks and latencies as JSON; the full event trace gzipped beside it."""
+    summary = dict(output, cases=[
+        {k: v for k, v in case.items() if k != 'events'} for case in output['cases']])
+    out.write_text(json.dumps(summary, indent=2) + '\n')
+    events = {case['case']: case.get('events', []) for case in output['cases']}
+    out.with_suffix('.events.json.gz').write_bytes(
+        gzip.compress(json.dumps(events, separators=(',', ':')).encode(), mtime=0))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
@@ -443,7 +454,7 @@ def main():
         result = run_case(case, case_dir, args.restarts)
         output['cases'].append(result)
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(output, indent=2) + '\n')
+        write_result(args.out, output)
         print(case, 'PASS' if result['passed'] else 'FAIL', result.get('error', ''), flush=True)
     print('Local diagnostic logs:', directory)
     return 0 if all(c['passed'] for c in output['cases']) else 1

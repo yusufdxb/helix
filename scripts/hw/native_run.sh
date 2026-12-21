@@ -13,7 +13,7 @@ source "$REPO/install/setup.bash"
 # after sourcing: the ROS setup scripts read unset variables
 set -u
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI=file:///home/unitree/unitree_ros2/cyclonedds_ws/src/cyclonedds.xml
+export CYCLONEDDS_URI=file://${HOME}/unitree_ros2/cyclonedds_ws/src/cyclonedds.xml
 export PYTHONUNBUFFERED=1
 D=~/helix_hw/$(date -u +%Y%m%dT%H%M)_$LABEL
 mkdir -p "$D"; cd "$D"

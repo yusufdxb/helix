@@ -1,0 +1,15 @@
+{
+ "run": "20261017T222336_stop_motion",
+ "bag": {
+  "raw_bag_sha256": "4cdf5a01a54e2876c1f7d154c5e0325279381686f2e3d795827049818b5df146",
+  "sport_requests_by_api_id": {
+   "1003": 32
+  },
+  "responses_by_api_id_and_code": {
+   "1003:0": 32
+  },
+  "requests_without_response": 0,
+  "request_id_sequence_breaks": 0,
+  "responses_to_unknown_ids": 0
+ }
+}
