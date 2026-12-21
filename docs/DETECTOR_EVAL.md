@@ -2,7 +2,7 @@
 
 This document records how the native detector configuration shipped in
 `helix_native.launch.py` (`DETECTOR_OVERRIDES`) was chosen, and how it scored
-on two GO2 captures that played no part in choosing it.
+on GO2 captures that played no part in choosing it.
 
 Script: [`analysis/detector_eval.py`](../analysis/detector_eval.py). Every
 number it reports comes from `helix_detector_eval`, which runs the same
@@ -87,14 +87,15 @@ DEV was five captures, 3805 s (1.057 h). Reproduce it with:
 ```bash
 colcon build --packages-select helix_msgs helix_sensing_cpp
 python3 analysis/detector_eval.py --eval-bin build/helix_sensing_cpp/helix_detector_eval \
-  --dev oct06_loaded_standing=hardware_eval_20261006/bags/loaded_standing_observe \
-  --dev oct17_lying_pybaseline=hardware_eval_20261017/pybaseline/bag \
-  --out analysis/results/detector_eval_round2_dev.json
+  --dev oct06_loaded_standing=analysis/data/metrics_loaded_standing_20261006.json \
+  --dev oct17_lying_pybaseline=analysis/data/metrics_oct17_lying_pybaseline.json \
+  --out /tmp/detector_eval_round2_dev.json
 ```
 
-At commit e4f3032 this run took 7 min 40 s on the workstation. Its output is
-byte-identical to [`analysis/results/detector_eval_round2_dev.json`](../analysis/results/detector_eval_round2_dev.json)
-(110 configurations).
+The run takes about 8 minutes and scores 110 configurations. Its `dev` section
+is the one in [`analysis/results/detector_eval_round2_heldout.json`](../analysis/results/detector_eval_round2_heldout.json).
+The October 17 inputs are the `/helix/metrics` streams HELIX published on the
+robot, reduced from private recordings by `analysis/derive_metrics.py`.
 
 Chosen: `freeze_z4.0_w60_f0.02_d1.0_a0.1` (z 4.0, window 60, trigger 3,
 duration 1.0 s with 0.25 s tolerance, cooldown 1.0 s, freeze, std floor 2 %,
@@ -136,22 +137,19 @@ re-selection:
 
 | Capture | Duration | Robot |
 |---|---|---|
-| `hardware_eval_20261017/native_partial/bag` | 176.5 s | standing |
-| `hardware_eval_20261017/native/bag` | 600.0 s | lying |
+| `metrics_oct17_standing_native.json` (partial native run) | 176.5 s | standing |
+| `metrics_oct17_lying_native.json` (native run) | 600.0 s | lying |
 
 Together they cover 0.216 h. Reproduce with:
 
 ```bash
 python3 analysis/detector_eval.py --eval-bin build/helix_sensing_cpp/helix_detector_eval \
-  --dev oct06_loaded_standing=hardware_eval_20261006/bags/loaded_standing_observe \
-  --dev oct17_lying_pybaseline=hardware_eval_20261017/pybaseline/bag \
-  --heldout oct17_standing_native_175s=hardware_eval_20261017/native_partial/bag \
-  --heldout oct17_lying_native_600s=hardware_eval_20261017/native/bag \
+  --dev oct06_loaded_standing=analysis/data/metrics_loaded_standing_20261006.json \
+  --dev oct17_lying_pybaseline=analysis/data/metrics_oct17_lying_pybaseline.json \
+  --heldout oct17_standing_native_175s=analysis/data/metrics_oct17_standing_native.json \
+  --heldout oct17_lying_native_600s=analysis/data/metrics_oct17_lying_native.json \
   --out analysis/results/detector_eval_round2_heldout.json
 ```
-
-The DEV section of that output is byte-identical to
-`detector_eval_round2_dev.json`.
 
 | Held-out result | shipped z4/w60 | proposed z3.5/w120 | **chosen** |
 |---|---|---|---|
@@ -239,3 +237,30 @@ No detector had been run on either recording.
   must have at least 20 of them to count. Otherwise the default stays 0.0.
 
 A failure is reported and nothing is re-tuned on these captures.
+
+### Result, scored once
+
+Command: `python3 analysis/heldout_round3.py --eval-bin build/helix_sensing_cpp/helix_detector_eval`.
+Output: [`analysis/results/detector_eval_round3_heldout.json`](../analysis/results/detector_eval_round3_heldout.json).
+Recorded-hardware replay with synthetic onsets, 0.351 h, one stop-relevant
+topic, no random seed.
+
+| | shipped z4/w60 | proposed z3.5/w120 | **native** |
+|---|---|---|---|
+| Stop-metric false alarms | 0 | 2 | **0** |
+| 50 % collapse, 75 % collapse, death (5 s window), death (1 s stale) | 54/54 each | 50/54 each | **54/54 each** |
+| 70 % drift over 60 s | 19/54 | 48/54 | **54/54** |
+| 70 % drift over 300 s | 0/27 | 7/27 | **27/27** |
+
+- **A passed.** The native configuration has no stop false alarm, detects every
+  onset and never clears a fault that is still present.
+- **B failed for all three values, so `std_floor_abs` stays 0.0.** The lying
+  capture has no pose records at all, so the noise the floor was meant to
+  remove did not appear there. On the other capture it cuts the 35 pose
+  records to 12, 9 and 7. All 35 fall at or after 181 s, when the robot stands up
+  and is then driven. The floor would mostly hide real motion.
+
+Limits: with 0 events, the 95 % upper bound on the stop false-alarm rate is
+about 8.5 per hour for Round 3 alone, and about 5.3 per hour together with
+Round 2's 0.216 h. Two sessions, one robot, no LiDAR cloud or IMU topic, and
+no natural sensor fault.

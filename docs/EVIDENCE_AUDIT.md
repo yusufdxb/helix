@@ -5,6 +5,12 @@ produced it. A claim may only be stated at the class of its weakest link: a
 hardware stop with a synthetic trigger is not a hardware detection, and a
 simulated crash recovery is not a robot result.
 
+Raw robot recordings are private. This repository has their reductions:
+`hardware_eval_20261017/` (run records, process samples) and
+`analysis/data/` (2 Hz detector input). Statements below that rest only on a
+raw recording say so. `hardware_eval_20261017/removed_raw_files.sha256`
+identifies the originals.
+
 ## Evidence classes
 
 | Class | Meaning |
@@ -48,33 +54,6 @@ failure. Its offline analyzer is tested only with synthetic inputs. The optional
 the prepared trial never clears or releases automatically. No physical trial or
 handheld emergency action was performed. The manual's damping mapping establishes
 an interface, not a measured independent stop guarantee.
-
-### Access-only readiness follow-up from `92d81ed`
-
-The [access diagnostic record](../results/hardware_readiness_access.json) captures
-the renewed hardware-readiness attempt. The access daemon was healthy, but automatic
-site detection reported AWAY: none of the three configured lab networks was attached.
-The cached target address was outside the attached subnets. A staged discovery and
-an additional attached-private-subnet scan (254 addresses, seven responsive hosts)
-found no matching pinned target identity. Both existing target hostname lookups
-returned no addresses. The target-specific doctor skipped all seven checks because
-the site was AWAY. Its aggregate `ready` verdict excludes AWAY devices and is not
-evidence of target health.
-
-Normal remote execution was refused as unreachable. Retrying through the same
-canonical device with its pinned host key retained failed with SSH exit 255 after
-5,014 ms: TCP connection timed out before handshake or authentication. No remote
-command executed. No host-key mismatch was observed, and the current target identity
-could not be verified. These observations do not establish whether the device is
-powered off, on a different network, or blocked by routing/filtering.
-
-Hardware work stopped at this boundary. No ARM64 build, interface/consumer rebuild,
-deployment or 600-second real-input capture was started. CPU, RSS, thermal behavior,
-live topic freshness, controller metadata, protective-latch behavior and native
-shutdown therefore remain unmeasured for this candidate. No additional simulation
-was run. Services, networking, site selection, trust and controller modes were not
-changed; no Sport request was sent. All 32 earlier result files remain unchanged.
-The PR remains draft. A reachable, identity-verified payload is required to resume.
 
 ## Stops: hardware commands, not hardware detections
 
@@ -138,7 +117,7 @@ operator decision. No controller mode was changed for this audit.
 ### Posture change between runs
 
 Between 222412 and 223203 the robot was found lying. The dry_run bag that
-covers the window (`hardware_eval_20261017/native_partial/`, 22:26:16 to
+covers the window (`native_partial`, private recording, 22:26:16 to
 22:29:13Z, `/helix/sink/status`) shows:
 
 - HELIX sent nothing: sink `dry_run`, `last_api_id` 0 throughout.
@@ -197,6 +176,8 @@ operator remain the stop of record. HELIX is never a substitute for them.
 |---|---|
 | Native detector config selected on 1.057 h of real captures | Replay (synthetic onsets) |
 | Held-out pass, 0.216 h: 0 stop false alarms (95 % bound about 13.9 per hour), 644/644 onsets, 0 false clears | Replay (synthetic onsets) |
+| Second held-out pass, 0.351 h from two sessions recorded by another program: 0 stop false alarms (about 8.5 per hour), 297/297 onsets, 0 false clears, one stop-relevant topic | Replay (synthetic onsets) |
+| `std_floor_abs` failed its held-out criterion; default stays 0.0 | Replay, negative |
 | Earlier sessions: live ANOMALY and log-pattern faults on the GO2 (Python stack, log-only) | HW-passive ([`GO2_HARDWARE_EVIDENCE.md`](GO2_HARDWARE_EVIDENCE.md)) |
 | Physical LiDAR cover and USB unplug produced no fault (Session 5) | HW-real, negative |
 

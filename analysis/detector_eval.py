@@ -432,6 +432,18 @@ def select(results: List[dict]) -> Optional[dict]:
     return max(ok, key=score) if ok else None
 
 
+def write_report(path: Path, report: dict) -> None:
+    """One line per configuration, so 110 of them stay readable and diffable."""
+    rows = []
+    for key, value in report.items():
+        if key in ("dev", "heldout") and value:
+            inner = ",\n".join(f"  {json.dumps(k)}: {json.dumps(v)}" for k, v in value.items())
+            rows.append(f" {json.dumps(key)}: {{\n{inner}\n }}")
+        else:
+            rows.append(f" {json.dumps(key)}: {json.dumps(value)}")
+    path.write_text("{\n" + ",\n".join(rows) + "\n}\n")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--eval-bin", required=True)
@@ -476,7 +488,7 @@ def main() -> None:
             if c.name in names:
                 report["heldout"][c.name] = evaluate(args.eval_bin, c, held)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(json.dumps(report, indent=1))
+    write_report(Path(args.out), report)
     def line(tag, r):
         det = r["detection"]
         print(f"{tag:<44} FA/h={r['stop_false_alarms_per_h']:<6} " + " ".join(

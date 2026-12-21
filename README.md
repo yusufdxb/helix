@@ -23,7 +23,7 @@ One controlled /rosout error-log injection, sensing tier only, in a 12-minute ru
 - Senses faults from heartbeats, metric anomalies and error-log patterns (Python reference and C++ native runtime).
 - Supervises fault state with bounded hold/release rules (`helix_diagnosis` + `helix_recovery` in Python; single deterministic `helix_supervisor_cpp` state machine in C++).
 - Holds motion through `helix_arbiter` / `helix_arbiter_cpp` (sole `/cmd_vel` publisher) and `helix_go2_sport_sink` (`StopMove` 1003 / `Move` 1008 only), with protective latching across supervisor restarts in the native profile.
-- Explains faults with an optional local language model sidecar (advisory) and supports offline/simulated Policy Health Monitor (PHM) advisory verdict ingestion.
+- Explains faults with an optional local language model sidecar (advisory). An offline converter turns Policy Health Monitor status messages into advisory fault records that can never cause a stop (`helix_diagnosis/phm_bridge.py`).
 
 ## Results
 
@@ -33,7 +33,7 @@ One controlled /rosout error-log injection, sensing tier only, in a 12-minute ru
 | Faults, recovery hints, audited actions | 30, 14, 14 | Idle GO2, software path (Trial 8) |
 | Zero-twist commands published | 3,064 | Idle GO2, no subscriber (Trial 8) |
 | Sustained 10-sigma steps, shipped config | 1 of 62 | Synthetic faults, recorded telemetry |
-| Native frozen-baseline detector (held-out) | 0 stop FA; 644/644 onsets; 0 false clears | 0.216 h held-out GO2 captures + synthetic onsets |
+| Native frozen-baseline detector (held-out) | 0 stop false alarms; 941/941 onsets; 0 false clears | Synthetic onsets on 0.567 h of held-out GO2 recordings (4 captures) |
 | C++ anomaly detector port (cross-session) | 42.51 to 19.81 MB (-53.4%), -63.8% CPU | Orin; 30-min C++ vs Python Trial 7 plateau |
 | Native 6-process C++ stack vs 13-process Python | 7.35% CPU / 91.5 MB vs 79.08% / 587.4 MB | Orin; 10-min lying vs 30-min baseline |
 
@@ -66,8 +66,8 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md), [docs/NATIVE_RUNTIME.md](docs/NATIV
 | Component | Evidence | Environment |
 |---|---|---|
 | Sense (Python & C++ port) | Eight bounded on-robot trials + 10-min native Orin run | GO2; PC and Jetson Orin NX |
-| Detector (native `AnomalyCore`) | Selected on 1.057 h DEV; passed 0.216 h held-out (0 FA, 0 false clears) | Offline replay on real GO2 streams + synthetic onsets |
-| Supervise & Arbitrate (native) | 49 core tests, fake-GO2 SIGKILL/latch campaigns, live GO2 StopMove acks | Simulation + bounded GO2 controller trials |
+| Detector (native `AnomalyCore`) | Selected on 1.057 h DEV; passed 0.216 h and 0.351 h held-out (0 stop false alarms, 0 false clears) | Offline replay on real GO2 streams + synthetic onsets |
+| Supervise & Arbitrate (native) | 33 core tests, 11 process tests, fake-GO2 SIGKILL/latch campaigns, live GO2 StopMove acks | Simulation + bounded GO2 controller trials |
 | Diagnose & Recover (Python) | 14 of 14 hints ruled and audited (Trial 8) | GO2 graph, software path |
 | Explain | 26 unit tests (`llm_enabled:=false` default) | Unit tests |
 
@@ -76,7 +76,7 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md), [docs/NATIVE_RUNTIME.md](docs/NATIV
 - The covered LiDAR and unplugged microphone in Trial 5 were not detected: HELIX only sees signals explicitly bridged into it.
 - Stopping a *walking* GO2 is not verified: at the sink's 0.25 m/s limit the stock gait did not sustain walking, and no physical sensor fault has been tested end to end with the armed native stack.
 - Unresolved sink-crash boundary: if the sink process dies, no surviving process sends `StopMove`, and the physical controller's silence behavior is unmeasured.
-- The shipped Python detector defaults (`z=4.0, W=60`) self-mask sustained faults; the proposed `3.5/120` point failed held-out testing on October captures; the native frozen-baseline profile passes the 0.216 h held-out set, which still carries a ~13.9/hr 95% Poisson upper bound and has no walking captures.
+- The shipped Python detector defaults (`z=4.0, W=60`) self-mask sustained faults; the proposed `3.5/120` point failed held-out testing on October captures; the native frozen-baseline profile passes both held-out sets (0.567 h), which still allows up to about 5.3 stop false alarms per hour (95 % bound). One held-out capture includes a few minutes of operator-driven motion.
 
 ## Documentation
 

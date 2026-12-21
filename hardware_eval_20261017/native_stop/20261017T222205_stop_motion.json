@@ -1,0 +1,252 @@
+{
+ "run": "20261017T222205_stop_motion",
+ "stage": "motion",
+ "verdict": "FAIL",
+ "args": {
+  "stage": "motion",
+  "nav_topic": "/helix_hw/nav/cmd_vel",
+  "vx": 0.15,
+  "settle_s": 1.0,
+  "stop_deadline_s": 1.5,
+  "hold_stream_s": 3.0,
+  "abort_speed": 0.35
+ },
+ "git_sha": "1254bbe09f086a2db383cb778ac2b84f13d05128",
+ "utc": "2026-10-17T22:22:33Z",
+ "checks": [
+  {
+   "key": "sup_live",
+   "what": "supervisor status received",
+   "pass": true
+  },
+  {
+   "key": "sink_live",
+   "what": "sink status received",
+   "pass": true
+  },
+  {
+   "key": "state_live",
+   "what": "SportModeState received",
+   "pass": true
+  },
+  {
+   "key": "nominal",
+   "what": "supervisor NOMINAL",
+   "pass": true,
+   "state": "NOMINAL",
+   "faults": []
+  },
+  {
+   "key": "actuation",
+   "what": "supervisor actuation_enabled",
+   "pass": true
+  },
+  {
+   "key": "sink_mode",
+   "what": "sink mode in ('armed',)",
+   "pass": true,
+   "mode": "armed"
+  },
+  {
+   "key": "feedback",
+   "what": "sink feedback available",
+   "pass": true
+  },
+  {
+   "key": "still",
+   "what": "robot still before the stage",
+   "pass": true,
+   "v": 0.017081771093352894,
+   "yaw": -0.0053263213485479355
+  },
+  {
+   "key": "standing",
+   "what": "robot standing (body_height > 0.25 m)",
+   "pass": true,
+   "body_height": 0.3204290270805359
+  },
+  {
+   "key": "moving",
+   "what": "robot measured moving (> 0.05 m/s) under vx=0.15",
+   "pass": true,
+   "v": 0.0796042501807692
+  },
+  {
+   "key": "moving_at_fault",
+   "what": "moving at injection",
+   "pass": false,
+   "v": 0.03244954482571024
+  },
+  {
+   "key": "chain",
+   "what": "supervisor reached STOP_CONFIRMED for the injected fault",
+   "pass": true,
+   "state": "STOP_CONFIRMED",
+   "hold": true,
+   "hold_id": "rate_hz/utlidar_helix_injected",
+   "hold_requested_ms": 0.15584000038870727,
+   "arbiter_ack_ms": 0.6322880003608589,
+   "controller_ack_ms": 1.9603520004238817,
+   "motion_stopped_ms": 72.60761600036858
+  },
+  {
+   "key": "arbiter_ack",
+   "what": "arbiter acknowledged the hold (HELIX_HOLD)",
+   "pass": true
+  },
+  {
+   "key": "controller_ack",
+   "what": "robot acknowledged StopMove (code 0)",
+   "pass": true,
+   "last_ack_code": 0
+  },
+  {
+   "key": "no_overspeed",
+   "what": "never above 0.35 m/s",
+   "pass": true
+  },
+  {
+   "key": "stopped_measured",
+   "what": "SportModeState still within 1.5 s of fault",
+   "pass": true,
+   "stop_ms": 675.8975040002042
+  },
+  {
+   "key": "odom_still",
+   "what": "LiDAR odometry still after the deadline (independent sensor)",
+   "pass": true,
+   "odom_max": 0.027
+  },
+  {
+   "key": "no_move_held",
+   "what": "no Move sent while held (upstream kept streaming)",
+   "pass": true,
+   "n": 0
+  },
+  {
+   "key": "await_release",
+   "what": "explicit clear -> AWAIT_RELEASE (no auto resume)",
+   "pass": true,
+   "state": "AWAIT_RELEASE"
+  },
+  {
+   "key": "released",
+   "what": "operator release accepted",
+   "pass": true,
+   "message": "released"
+  },
+  {
+   "key": "nominal_after",
+   "what": "supervisor NOMINAL, hold released",
+   "pass": true,
+   "state": "NOMINAL"
+  },
+  {
+   "key": "still_after",
+   "what": "robot still for 3 s after release (no upstream)",
+   "pass": true,
+   "max_v": 0.0
+  },
+  {
+   "key": "no_move_after",
+   "what": "no Move sent after release",
+   "pass": true,
+   "n": 0
+  },
+  {
+   "key": "unconfounded",
+   "what": "no real stop-worthy fault during the stage",
+   "pass": true,
+   "real": []
+  }
+ ],
+ "high_rate_events_removed": {
+  "state": 3269,
+  "odom": 1653
+ },
+ "bag": {
+  "raw_bag_sha256": "185e07cd46bf3bfc675a6f379b41f570b9b02391af31f6f29a81b8a9aa7fa0dc",
+  "sport_requests_by_api_id": {
+   "1003": 53,
+   "1008": 18
+  },
+  "responses_by_api_id_and_code": {
+   "1003:0": 52,
+   "1008:0": 18
+  },
+  "requests_without_response": 1,
+  "request_id_sequence_breaks": 0,
+  "responses_to_unknown_ids": 0,
+  "move_before_fault": 18,
+  "move_after_fault": 0,
+  "first_request_after_fault": {
+   "api_id": 1003,
+   "after_ms": 0.55
+  }
+ },
+ "events": [
+  {"reason": "NO_LIVE_INPUT", "hold_fault_id": "", "out_vx": 0.0, "kind": "arb", "t": 3110.749760256},
+  {"stop_acked": true, "stop_ack_sent_at": 3110.729613056, "stop_acked_at": 3110.732161728, "stopped": true, "stopped_since": 3096.434679168, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3110.755968896},
+  {"state": "NOMINAL", "hold": false, "hold_id": "", "reason": "all critical expected nodes beating", "hold_requested_at": 0.0, "arbiter_ack_at": 0.0, "controller_ack_at": 0.0, "motion_stopped_at": 0.0, "active_faults": [], "kind": "sup", "t": 3111.169422656},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727188, "kind": "req", "t": 3111.250380928},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727189, "kind": "req", "t": 3111.750331808},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727190, "kind": "req", "t": 3112.270164512},
+  {"reason": "SOURCE", "hold_fault_id": "", "out_vx": 0.15, "kind": "arb", "t": 3112.739613472},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727191, "kind": "req", "t": 3112.739776928},
+  {"stop_acked": false, "stop_ack_sent_at": 3112.269529024, "stop_acked_at": 3112.270510624, "stopped": true, "stopped_since": 3096.434679168, "last_api_id": 1008, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3112.755571296},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727192, "kind": "req", "t": 3112.790145856},
+  {"stop_acked": false, "stop_ack_sent_at": 3112.269529024, "stop_acked_at": 3112.270510624, "stopped": false, "stopped_since": 3096.434679168, "last_api_id": 1008, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3112.834687616},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727193, "kind": "req", "t": 3112.85027024},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727194, "kind": "req", "t": 3112.910181856},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727195, "kind": "req", "t": 3112.970011584},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727196, "kind": "req", "t": 3113.030221568},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727197, "kind": "req", "t": 3113.09038048},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727198, "kind": "req", "t": 3113.150180832},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727199, "kind": "req", "t": 3113.210171232},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727200, "kind": "req", "t": 3113.270203616},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727201, "kind": "req", "t": 3113.330270336},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727202, "kind": "req", "t": 3113.39024768},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727203, "kind": "req", "t": 3113.450255104},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727204, "kind": "req", "t": 3113.510419968},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727205, "kind": "req", "t": 3113.57015808},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727206, "kind": "req", "t": 3113.630289984},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727207, "kind": "req", "t": 3113.690166496},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.15, "sent": true, "request_id": 275727208, "kind": "req", "t": 3113.750265952},
+  {"at": 3113.761936224, "kind": "inject", "t": 3113.762101184},
+  {"state": "HOLD_REQUESTED", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "hold episode 1 opened by ANOMALY:rate_hz/utlidar_helix_injected", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 0.0, "controller_ack_at": 0.0, "motion_stopped_at": 0.0, "active_faults": ["ANOMALY:rate_hz/utlidar_helix_injected"], "kind": "sup", "t": 3113.762946336},
+  {"node": "rate_hz/utlidar_helix_injected", "type": "ANOMALY", "severity": 2, "kind": "fault", "t": 3113.763105696},
+  {"state": "HOLD_APPLIED", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "arbiter forced zero for this hold", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 0.0, "motion_stopped_at": 0.0, "active_faults": ["ANOMALY:rate_hz/utlidar_helix_injected"], "kind": "sup", "t": 3113.763641056},
+  {"reason": "HELIX_HOLD", "hold_fault_id": "rate_hz/utlidar_helix_injected", "out_vx": 0.0, "kind": "arb", "t": 3113.763760096},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727209, "kind": "req", "t": 3113.763881472},
+  {"stop_acked": true, "stop_ack_sent_at": 3113.7626272, "stop_acked_at": 3113.763896576, "stopped": false, "stopped_since": 3096.434679168, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3113.764379552},
+  {"state": "STOP_ACKED", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "robot controller acknowledged StopMove", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 3113.763896576, "motion_stopped_at": 0.0, "active_faults": ["ANOMALY:rate_hz/utlidar_helix_injected"], "kind": "sup", "t": 3113.764858688},
+  {"state": "STOP_CONFIRMED", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "measured robot motion below stop threshold", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 3113.763896576, "motion_stopped_at": 3113.83454384, "active_faults": ["ANOMALY:rate_hz/utlidar_helix_injected"], "kind": "sup", "t": 3113.83533568},
+  {"stop_acked": true, "stop_ack_sent_at": 3113.7626272, "stop_acked_at": 3113.763896576, "stopped": true, "stopped_since": 3113.83454384, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3113.835474432},
+  {"state": "STOP_UNCONFIRMED", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "robot motion measured while holding", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 3113.763896576, "motion_stopped_at": 0.0, "active_faults": ["ANOMALY:rate_hz/utlidar_helix_injected"], "kind": "sup", "t": 3113.885172512},
+  {"stop_acked": true, "stop_ack_sent_at": 3113.7626272, "stop_acked_at": 3113.763896576, "stopped": false, "stopped_since": 3113.83454384, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3113.8853192},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727210, "kind": "req", "t": 3114.269809824},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727211, "kind": "req", "t": 3114.76994368},
+  {"state": "STOP_CONFIRMED", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "measured robot motion below stop threshold", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 3113.763896576, "motion_stopped_at": 3114.78449152, "active_faults": ["ANOMALY:rate_hz/utlidar_helix_injected"], "kind": "sup", "t": 3114.785358016},
+  {"stop_acked": true, "stop_ack_sent_at": 3114.769508896, "stop_acked_at": 3114.770691744, "stopped": true, "stopped_since": 3114.78449152, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3114.785498848},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727212, "kind": "req", "t": 3115.270029664},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727213, "kind": "req", "t": 3115.770169952},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727214, "kind": "req", "t": 3116.290212896},
+  {"at": 3116.76936944, "kind": "clear", "t": 3116.769500544},
+  {"state": "CLEARING", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "every stop-worthy fault cleared", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 3113.763896576, "motion_stopped_at": 3114.78449152, "active_faults": [], "kind": "sup", "t": 3116.770077664},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727215, "kind": "req", "t": 3116.790342176},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727216, "kind": "req", "t": 3117.310433696},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727217, "kind": "req", "t": 3117.810148},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727218, "kind": "req", "t": 3118.319432736},
+  {"state": "AWAIT_RELEASE", "hold": true, "hold_id": "rate_hz/utlidar_helix_injected", "reason": "auto_resume false: operator release required", "hold_requested_at": 3113.762092064, "arbiter_ack_at": 3113.762568512, "controller_ack_at": 3113.763896576, "motion_stopped_at": 3114.78449152, "active_faults": [], "kind": "sup", "t": 3118.770389792},
+  {"state": "NOMINAL", "hold": false, "hold_id": "", "reason": "operator release", "hold_requested_at": 0.0, "arbiter_ack_at": 0.0, "controller_ack_at": 0.0, "motion_stopped_at": 0.0, "active_faults": [], "kind": "sup", "t": 3118.772560672},
+  {"success": true, "message": "released", "kind": "release", "t": 3118.772744992},
+  {"reason": "NO_LIVE_INPUT", "hold_fault_id": "", "out_vx": 0.0, "kind": "arb", "t": 3118.789783552},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727219, "kind": "req", "t": 3118.830361312},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727220, "kind": "req", "t": 3119.35022016},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727221, "kind": "req", "t": 3119.869901824},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727222, "kind": "req", "t": 3120.370232896},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727223, "kind": "req", "t": 3120.870175136},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 275727224, "kind": "req", "t": 3121.390187968},
+  {"reason": "SOURCE", "hold_fault_id": "", "out_vx": 0.0, "kind": "arb", "t": 3121.776437856}
+ ]
+}

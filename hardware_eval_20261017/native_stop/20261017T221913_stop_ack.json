@@ -1,0 +1,40 @@
+{
+ "run": "20261017T221913_stop_ack",
+ "stage": "ack",
+ "verdict": "FAIL",
+ "args": {
+  "stage": "ack",
+  "nav_topic": "/helix_hw/nav/cmd_vel",
+  "vx": 0.15,
+  "settle_s": 1.0,
+  "stop_deadline_s": 1.5,
+  "hold_stream_s": 3.0,
+  "abort_speed": 0.35
+ },
+ "git_sha": "1254bbe09f086a2db383cb778ac2b84f13d05128",
+ "utc": "2026-10-17T22:19:31Z",
+ "checks": [
+  {
+   "key": "sup_live",
+   "what": "supervisor status received",
+   "pass": false
+  },
+  {
+   "key": "sink_live",
+   "what": "sink status received",
+   "pass": false
+  },
+  {
+   "key": "state_live",
+   "what": "SportModeState received",
+   "pass": true
+  }
+ ],
+ "high_rate_events_removed": {
+  "state": 590,
+  "odom": 298
+ },
+ "events": [
+  
+ ]
+}

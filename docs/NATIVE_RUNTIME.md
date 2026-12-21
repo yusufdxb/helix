@@ -61,12 +61,12 @@ latency than the whole computation.
 | Weakness (Python stack) | Native behavior | Where |
 |---|---|---|
 | R4: a CRASH mapped to `LOG_ONLY`, so a dead sensing node never stopped anything | A CRASH of a node in `critical_nodes` (`"*"` in the native launch) is stop-worthy | `supervisor_core.hpp` (R4) |
-| RESUME fired 3 s after the last fault, with no evidence that the fault was gone | A fault holds until evidence clears it. ANOMALY: the detector's clear record (4 normal samples). CRASH: 1 s of continuous heartbeats. Critical LOG_PATTERN: latched until operator release. After that, `clear_hold_s` (2 s) in CLEARING, then AWAIT_RELEASE (operator `/helix/supervisor/release`) unless `auto_resume` is set | `supervisor_core.hpp`, `anomaly_core.cpp` |
+| RESUME fired 3 s after the last fault, with no evidence that the fault was gone | A fault holds until evidence clears it. ANOMALY: the detector's clear record (4 normal samples). CRASH: 1 s of continuous heartbeats (a node that never had a heartbeat: operator release). A milder report on the same key is not evidence. Critical LOG_PATTERN: latched until operator release. After that, `clear_hold_s` (2 s) in CLEARING, then AWAIT_RELEASE (operator `/helix/supervisor/release`) unless `auto_resume` is set | `supervisor_core.hpp`, `anomaly_core.cpp` |
 | Diagnosis and recovery kept separate fault state and could disagree | One supervisor owns fault diagnosis and clearance. `SupervisorStatus` reports that state; `ArbiterStatus.protective_latched` separately reports the arbiter's protective stop authority | `helix_supervisor_cpp`, `helix_arbiter_cpp` |
 | The `enable` parameter was not synced with the safety envelope | `hold = would_hold && actuation_enabled`, applied on the next publish when the parameter flips. The same machine runs either way, so `would_hold` is always visible | `SupervisorCore::hold()` |
 | A node missing at startup was invisible (its heartbeat registry never saw it) | `expected_nodes` are seeded at start. The supervisor holds in STARTING, and a node never seen within `startup_grace_s` (5 s) raises CRASH "never started" | `SupervisorCore::start()` |
 | `twist_mux` did not guarantee a stop: it went silent on idle and lock and forwarded NaN | No `twist_mux`. The arbiter is the only velocity output. It outputs zero on hold, on a missing or stale (> 0.5 s) HELIX state, and when no input is live; it rejects non-finite input and drops that source's last command. The sink sends StopMove on zero, on bad input, and on its own 0.5 s deadman | `arbiter_core.hpp` P1 to P10, `sink_core.hpp` |
-| "Stop" meant that a zero was published | A stop has explicit stages: HOLD_REQUESTED, arbiter ack (`ArbiterStatus` HELIX_HOLD echoing `hold_id`), controller ack (`/api/sport/response` code 0 for a StopMove sent after the hold), then STOP_CONFIRMED (SportModeState speed and yaw rate below threshold for 0.3 s). A timeout gives STOP_UNCONFIRMED and the hold stays asserted | `SupervisorStatus.msg`, `SinkStatus.msg` |
+| "Stop" meant that a zero was published | A stop has explicit stages: HOLD_REQUESTED, arbiter ack (`ArbiterStatus` HELIX_HOLD echoing `hold_id`), controller ack (`/api/sport/response` code 0 for a StopMove sent after the hold), then STOP_CONFIRMED (SportModeState speed and yaw rate below threshold for 0.3 s). A timeout gives STOP_UNCONFIRMED and the hold stays asserted. So does losing sink feedback for 0.5 s after the stop was confirmed | `SupervisorStatus.msg`, `SinkStatus.msg` |
 | Detector self-masking: a sustained fault cleared itself after a few seconds | Frozen baseline, std floor, clear hysteresis, rate anchor; see [`DETECTOR_EVAL.md`](DETECTOR_EVAL.md) | `anomaly_core.cpp` |
 | A dead topic reported a near-normal rate for 5 s | `stale_after_s` 1.0: NaN one second after the last arrival | `rate_window.hpp` |
 
@@ -102,8 +102,11 @@ The arbiter publishes `protective_latched`, `release_challenge` and
 `supervisor_epoch` in `ArbiterStatus`. Its challenge combines a random
 arbiter session with a protection generation. Every new protection event
 invalidates earlier challenges. In this mode, older or duplicate `(epoch,
-seq)` messages remain rejected after heartbeat expiry; a wall-clock rollback
-that produces an older supervisor epoch therefore stays stopped.
+seq)` messages remain rejected after heartbeat expiry. After a wall-clock rollback a
+restarted supervisor would therefore be ignored for good, so while the arbiter
+is latched the supervisor moves past the epoch the arbiter reports. That only
+restores the hold stream: the new epoch latches the arbiter again, and motion
+still needs an operator release.
 
 An operator calls `/helix/supervisor/release` using
 `helix_msgs/srv/ReleaseHold`, supplying the epoch and challenge from fresh
@@ -136,12 +139,12 @@ input stream through both:
 | Package | Parity | Other tests |
 |---|---|---|
 | `helix_sensing_cpp` | detector: 134 Python parity cases; log parser: 16 (`test_log_parser_parity.py`); new detector extensions default off (`tests/test_param_parity.py`) | colcon: 296 tests, 0 failures |
-| `helix_supervisor_cpp` | none: it is new, and replaces 4 Python nodes rather than porting one | 49 tests |
+| `helix_supervisor_cpp` | none: it is new, and replaces 4 Python nodes rather than porting one | 33 core tests, 11 process tests |
 | `helix_arbiter_cpp` | 233 parity cases | 30 process tests |
 | `helix_go2_sink_cpp` | 37 (3 modes x 12 seeds + branch coverage) | 15 gtests; 79 tests in total without `unitree_api` (CI) |
 
-These counts are from local runs on 2026-10-17 at commits up to e4f3032.
-GitHub CI has not run on this branch: it has not been pushed.
+The supervisor counts are from 2026-12-21, the others from local runs on
+2026-10-17 at commits up to e4f3032. GitHub CI builds and runs all of them.
 
 ## Evidence
 
@@ -265,7 +268,7 @@ how long the real robot takes to stop.
 
 ### Stop chain on the real GO2 (hardware, 2026-10-17, armed)
 
-`hardware_eval_20261017/native_stop/`: build 1254bbe plus the
+`hardware_eval_20261017/native_stop/` (one reduced record per run): build 1254bbe plus the
 `helix_bringup` dependency fix (ddf816c), run with
 `scripts/hw/native_stop_hw.sh`. The C++ sink was armed and was the only
 HELIX publisher on `/api/sport/request`. The supervisor had actuation
@@ -283,7 +286,7 @@ including the failures:
 | 223203 | same as 222412 | **PASS** (24/24) | robot moving at 0.316 m/s at injection |
 | 223245 | same as 222412 | FAIL (9/10), overspeed abort | one estimator spike at Move onset: 0.431 m/s on one SportModeState sample 26 ms after the first Move and on the odometry sample 0.2 ms later (the two topics carry the same estimate, see below). The runner stopped sourcing, the sink sent StopMove 1 ms later, and the robot stayed standing (0.6 cm peak displacement). No fault was injected |
 
-Between 222412 and 223203 the robot was found lying (body height 0.072 m). The 10-minute dry_run bag that covers that window (`native_partial/`, 22:26:16 to 22:29:13Z) shows the HELIX sink sent nothing (`last_api_id` 0 throughout). The robot read still (median 0.007 m/s) until 22:28:14Z, moved for 19 s (up to 1.42 m/s and 2.78 rad/s yaw), and read 0 m/s (median) from 22:28:33Z. That bag did not record `/api/sport/request` or `/wirelesscontroller`, so the source of that motion is not established: the remote, the app or another process on the robot network are all possible. The stop test now records both topics and fails a stage on any remote input or foreign sport request (commit ac28a5b). The operator stood the robot with the remote before 223203. Trials stopped after 223245: changing the abort rule is not a run-time decision. It was changed afterwards, offline (below).
+Between 222412 and 223203 the robot was found lying (body height 0.072 m). The 10-minute dry_run bag that covers that window (`native_partial`, private recording, 22:26:16 to 22:29:13Z) shows the HELIX sink sent nothing (`last_api_id` 0 throughout). The robot read still (median 0.007 m/s) until 22:28:14Z, moved for 19 s (up to 1.42 m/s and 2.78 rad/s yaw), and read 0 m/s (median) from 22:28:33Z. That bag did not record `/api/sport/request` or `/wirelesscontroller`, so the source of that motion is not established: the remote, the app or another process on the robot network are all possible. The stop test now records both topics and fails a stage on any remote input or foreign sport request (commit ac28a5b). The operator stood the robot with the remote before 223203. Trials stopped after 223245: changing the abort rule is not a run-time decision. It was changed afterwards, offline (below).
 
 Supervisor-reported latencies, measured from the injected fault:
 
@@ -380,13 +383,13 @@ The full classification of every result by evidence class is in
 | The sink reads real GO2 feedback (`/lf/sportmodestate`) | **Proven (hardware)** | smoke: `feedback_available` true |
 | Python stack cost: 79.1 % of one core, 587 MB | **Proven (hardware)** | `hardware_eval_20261017/pybaseline/procs.jsonl` |
 | Native stack cost: 7.35 % of one core and 91.5 MB, against Python's 79.08 % and 587.4 MB (-90.7 % CPU, -84.4 % RSS) | **Proven (hardware, 10 min)** | `native/procs.jsonl`; robot lying, as in the baseline. The profiles do different work (see above) |
-| Fault-state machine: R4, explicit clearance, a single state, enable sync, startup visibility | **Proven (software)** | 49 supervisor tests; rehearsal |
+| Fault-state machine: R4, explicit clearance, a single state, enable sync, startup visibility | **Proven (software)** | 33 core and 11 process tests; rehearsal |
 | Hold to arbiter zero to StopMove to ack to a still state estimate, end to end, on the real controller | **Proven (hardware, small n, synthetic trigger)** | `native_stop/`: ack run 222125; motion runs 222412 and 223203 |
 | The GO2 acks a repeated StopMove from this sink with code 0 | **Proven (hardware)** | 277 StopMove answered with code 0 across all 6 armed bags; 2 without a recorded response, both the first request at sink startup (cause not established: possibly sent before the recorder matched `/api/sport/response`) |
 | HELIX stops a walking GO2 | **Unverified** | In 2 of 2 valid motion trials the estimate read 0.13 and 0.32 m/s at the fault and still 636 and 265 ms later, but the robot never sustained a walk (6 to 8 cm body displacement, mostly returned). No stop from steady walking, no counterfactual, no independent motion sensor |
 | No Move reaches the robot while held, with upstream streaming | **Proven (hardware)** | bag check: 0 Move after the fault in all 3 motion runs that injected one |
 | No other process sent sport requests during the trials | **Proven (hardware, request path only)** | bag check: one consecutive id sequence and 0 responses to unknown ids in all 6 armed bags. Remote input not recorded then; recorded and checked since ac28a5b |
-| Native detector config: 0 stop false alarms, 0 false clears, all 6 models detected | **Proven on held-out (short)** | [`DETECTOR_EVAL.md`](DETECTOR_EVAL.md): DEV of 1.057 h, plus a held-out pass on 0.216 h (95 % bound about 13.9 false alarms per hour); synthetic onsets on real streams |
+| Native detector config: 0 stop false alarms, 0 false clears, all 6 models detected | **Proven on held-out (short)** | [`DETECTOR_EVAL.md`](DETECTOR_EVAL.md): DEV of 1.057 h, plus held-out passes on 0.216 h and 0.351 h (95 % bound about 5.3 false alarms per hour together); synthetic onsets on real streams |
 | Live fault injection (topic loss, rate collapse, drift) on the robot | **Unverified** | not run |
 | SIGKILL of the detector holds and stops; restart then needs operator release | **Proven (simulation)** | `results/native_crash_recovery_sim.json`: StopMove 265 ms after the kill, 0 Move after it, AWAIT_RELEASE after restart, NOMINAL only on release ([`EVIDENCE_AUDIT.md`](EVIDENCE_AUDIT.md)) |
 | SIGKILL of the supervisor or arbiter fails closed | **Proven (simulation)** | StopMove 495 ms (supervisor, arbiter hold timeout) and 237 ms (arbiter, sink deadman) after the kill |
@@ -417,6 +420,7 @@ The runner refuses vx above the sink's 0.25 m/s limit.
 scripts/hw/native_stop_hw.sh <build dir> ack
 scripts/hw/native_stop_hw.sh <build dir> motion --vx 0.25 --settle-s 0.3 --abort-speed 0.40
 python3 scripts/hw/stop_bag_check.py ~/helix_hw/<run>/bag
+python3 scripts/hw/stop_run_reduce.py <out dir> ~/helix_hw/<run>   # publishable record
 ```
 
 The wrapper launches the armed native stack, records the bag, runs one
