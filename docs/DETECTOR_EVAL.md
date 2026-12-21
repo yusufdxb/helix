@@ -193,15 +193,10 @@ The proposed point failed held-out again, as it did in round 1: one
   lying capture, plus 6 records on `rate_hz/multiplestate`. These faults
   never assert a hold: `pose/` and `multiplestate` match no
   `stop_metric_prefixes`. They still fill the audit trail. On a lying robot
-  the displacement rate sits near zero (`p50 = 0.00054 m/s`) with occasional
-  estimator jumps (`p95 = 0.209 m/s`, `p99 = 0.254 m/s`, `max = 1.015 m/s`),
-  so a floor relative to the mean has almost nothing to work with. `AnomalyCore`
-  now provides an opt-in `std_floor_abs` parameter (default `0.0`, preserving
-  parity and round-2 held-out results): on the 30 min lying DEV capture,
-  `std_floor_abs = 0.005 / 0.01 / 0.02` reduces `pose/displacement_rate_m_s`
-  log-only records from 275 to `223 / 213 / 200` (-18.9% to -27.3%) without
-  affecting `rate_hz/*` metrics. Larger floors would suppress genuine >0.1 m/s
-  motion spikes, so `std_floor_abs` remains opt-in at `0.0` by default.
+  the displacement rate sits near zero, so a floor relative to the mean has
+  almost nothing to work with. `AnomalyCore` has an opt-in absolute floor,
+  `std_floor_abs`, for this. Its default is 0.0 (off); Round 3 tests whether
+  it earns more than that.
 - **Synthetic onsets.** Detection uses synthetic onsets on real noise. No
   physical LiDAR fault (occlusion, unplug) has been scored with this
   configuration.
@@ -209,3 +204,38 @@ The proposed point failed held-out again, as it did in round 1: one
   Rates under locomotion load are unmeasured.
 - **One Poisson bound.** 0 stop false alarms in 1.057 h gives a 95 % upper
   bound of about 2.8 per hour.
+
+## Round 3: independent sessions
+
+Round 2's held-out captures were recorded after the configuration was frozen,
+but on the same afternoon as a DEV capture and by HELIX itself. They also have
+no pose metric, so they say nothing about `std_floor_abs`. Round 3 uses two
+recordings made on other occasions by a different program, the BlackBoxRS
+flight recorder, while HELIX was not running. Neither was used to choose any
+detector value.
+
+| Capture | Duration | Robot |
+|---|---|---|
+| 2026-10-09, passive | about 5.6 min | lying, later driven by an operator |
+| 2026-10-17 evening, passive | about 15.5 min | lying (operator report); another control stack ran on the payload for part of it |
+
+The raw recordings are private. `analysis/derive_metrics.py` reduces them to
+the detector's 2 Hz input, which is published in `analysis/data/`. Only
+`rate_hz/utlidar_robot_odom` is stop-relevant in them (no LiDAR cloud or IMU
+topic was recorded). The pose metric is a proxy, computed from
+`/utlidar/robot_odom` because `/utlidar/robot_pose` was not recorded.
+
+### Criteria, fixed before scoring
+
+Known beforehand: message counts, mean topic rates and the session notes above.
+No detector had been run on either recording.
+
+- **A. Native configuration** (`DETECTOR_OVERRIDES`, unchanged). Passes if,
+  over both captures: no stop-metric false alarm, at least 95 % of synthetic
+  onsets detected for every fault model, and no false clear.
+- **B. `std_floor_abs`** of 0.005, 0.01 or 0.02. A value is worth making the
+  default only if every rate result of A is unchanged and it removes at least
+  half of the `pose/displacement_rate_m_s` records on the lying capture, which
+  must have at least 20 of them to count. Otherwise the default stays 0.0.
+
+A failure is reported and nothing is re-tuned on these captures.
