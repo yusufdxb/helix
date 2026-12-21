@@ -54,6 +54,8 @@ void set_param(AnomalyParams & p, const std::string & kv)
     p.freeze_baseline = v != 0.0;
   } else if (k == "std_floor_rel") {
     p.std_floor_rel = v;
+  } else if (k == "std_floor_abs") {
+    p.std_floor_abs = v;
   } else if (k == "duration_tolerance_s") {
     p.duration_tolerance_s = v;
   } else if (k == "clear_samples") {
