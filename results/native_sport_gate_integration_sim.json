@@ -1,0 +1,437 @@
+{
+  "evidence_class": "Sim",
+  "controller": "FakeGo2, Move expiry disabled",
+  "hardware_motion": false,
+  "controller_mode_changes": false,
+  "timing": "host monotonic receipt; still below 0.01 m/s for 0.2 s",
+  "base_commit": "7518a90",
+  "timestamp_start": "2026-10-18T18:54:03.745595+00:00",
+  "timestamp_end": "2026-10-18T18:58:07.415473+00:00",
+  "campaign": "complete native fault/release integration, one moving failure per condition",
+  "runs": [
+    {
+      "case": "sink",
+      "timestamp": "2026-10-18T18:54:03.745595+00:00"
+    },
+    {
+      "case": "supervisor",
+      "timestamp": "2026-10-18T18:58:07.415473+00:00"
+    },
+    {
+      "case": "arbiter",
+      "timestamp": "2026-10-18T18:54:48.393763+00:00"
+    },
+    {
+      "case": "guard",
+      "timestamp": "2026-10-18T18:55:11.495360+00:00"
+    },
+    {
+      "case": "intent_loss",
+      "timestamp": "2026-10-18T18:55:33.195715+00:00"
+    },
+    {
+      "case": "status_loss",
+      "timestamp": "2026-10-18T18:55:49.635487+00:00"
+    },
+    {
+      "case": "request_loss",
+      "timestamp": "2026-10-18T18:56:05.078697+00:00"
+    },
+    {
+      "case": "response_loss",
+      "timestamp": "2026-10-18T18:56:21.529889+00:00"
+    },
+    {
+      "case": "state_loss",
+      "timestamp": "2026-10-18T18:56:37.989209+00:00"
+    },
+    {
+      "case": "reject_stop",
+      "timestamp": "2026-10-18T18:56:54.184299+00:00"
+    },
+    {
+      "case": "ack_only_stop",
+      "timestamp": "2026-10-18T18:57:12.637795+00:00"
+    },
+    {
+      "case": "drop_stop",
+      "timestamp": "2026-10-18T18:57:29.080861+00:00"
+    }
+  ],
+  "cases": [
+    {
+      "case": "sink",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "one_target": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "restart_0_one_target": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 253.29,
+        "detection_to_stop_publication": 15.39,
+        "detection_to_stop_delivery": 15.39,
+        "detection_to_stop_ack": 15.852,
+        "detection_to_simulated_still": 466.623
+      },
+      "failure_state": "STOP_CONFIRMED",
+      "speed_before_repair": 0.0,
+      "restarts": 2,
+      "passed": true
+    },
+    {
+      "case": "supervisor",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "one_target": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "restart_0_one_target": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 510.697,
+        "detection_to_stop_publication": 0.623,
+        "detection_to_stop_delivery": 0.623,
+        "detection_to_stop_ack": 0.829,
+        "detection_to_simulated_still": 449.212
+      },
+      "failure_state": "UNAVAILABLE",
+      "speed_before_repair": 0.0,
+      "restarts": 2,
+      "passed": true
+    },
+    {
+      "case": "arbiter",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "one_target": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "restart_0_one_target": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 212.949,
+        "detection_to_stop_publication": 15.872,
+        "detection_to_stop_delivery": 15.872,
+        "detection_to_stop_ack": 16.408,
+        "detection_to_simulated_still": 466.764
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.0,
+      "restarts": 2,
+      "passed": true
+    },
+    {
+      "case": "guard",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "one_target": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "unresolved_motion_exposed": true,
+        "no_false_stop_confirmation": true,
+        "stop_unconfirmed": true,
+        "restart_0_one_target": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 341.609,
+        "detection_to_stop_publication": null,
+        "detection_to_stop_delivery": null,
+        "detection_to_stop_ack": null,
+        "detection_to_simulated_still": null
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.1999999999999997,
+      "restarts": 2,
+      "passed": true
+    },
+    {
+      "case": "intent_loss",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 253.297,
+        "detection_to_stop_publication": 15.511,
+        "detection_to_stop_delivery": 15.511,
+        "detection_to_stop_ack": 16.357,
+        "detection_to_simulated_still": 466.791
+      },
+      "failure_state": "STOP_CONFIRMED",
+      "speed_before_repair": 0.0,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "status_loss",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 307.767,
+        "detection_to_stop_publication": 0.076,
+        "detection_to_stop_delivery": 0.076,
+        "detection_to_stop_ack": 0.531,
+        "detection_to_simulated_still": 452.197
+      },
+      "failure_state": "STOP_CONFIRMED",
+      "speed_before_repair": 0.0,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "request_loss",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "unresolved_motion_exposed": true,
+        "no_false_stop_confirmation": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 248.837,
+        "detection_to_stop_publication": 0.084,
+        "detection_to_stop_delivery": null,
+        "detection_to_stop_ack": null,
+        "detection_to_simulated_still": null
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.1999999999999998,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "response_loss",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "stop_unconfirmed": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 269.901,
+        "detection_to_stop_publication": 0.09,
+        "detection_to_stop_delivery": 0.09,
+        "detection_to_stop_ack": null,
+        "detection_to_simulated_still": 450.667
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.0,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "state_loss",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "simulated_stop": true,
+        "stop_delivered": true,
+        "stop_unconfirmed": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 310.535,
+        "detection_to_stop_publication": 0.476,
+        "detection_to_stop_delivery": 0.476,
+        "detection_to_stop_ack": 1.221,
+        "detection_to_simulated_still": 449.435
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.0,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "reject_stop",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "unresolved_motion_exposed": true,
+        "no_false_stop_confirmation": true,
+        "stop_unconfirmed": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 200.793,
+        "detection_to_stop_publication": 9.318,
+        "detection_to_stop_delivery": 9.318,
+        "detection_to_stop_ack": null,
+        "detection_to_simulated_still": null
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.19999999999999976,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "ack_only_stop",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "unresolved_motion_exposed": true,
+        "no_false_stop_confirmation": true,
+        "stop_unconfirmed": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 205.464,
+        "detection_to_stop_publication": 14.686,
+        "detection_to_stop_delivery": 14.686,
+        "detection_to_stop_ack": 15.263,
+        "detection_to_simulated_still": null
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.1999999999999997,
+      "restarts": 0,
+      "passed": true
+    },
+    {
+      "case": "drop_stop",
+      "checks": {
+        "startup_healthy": true,
+        "startup_no_move": true,
+        "startup_both_latched": true,
+        "initial_operator_release": true,
+        "failure_detected": true,
+        "no_move_after_stop_boundary": true,
+        "unresolved_motion_exposed": true,
+        "no_false_stop_confirmation": true,
+        "stop_unconfirmed": true,
+        "recovered_output_health": true,
+        "health_does_not_release": true,
+        "old_native_release_rejected": true,
+        "stale_guard_release_rejected": true,
+        "current_operator_release": true,
+        "no_unauthorized_moves": true
+      },
+      "latency_ms": {
+        "injection_to_detection": 205.527,
+        "detection_to_stop_publication": 15.908,
+        "detection_to_stop_delivery": 15.908,
+        "detection_to_stop_ack": null,
+        "detection_to_simulated_still": null
+      },
+      "failure_state": "STOP_UNCONFIRMED",
+      "speed_before_repair": 0.1999999999999997,
+      "restarts": 0,
+      "passed": true
+    }
+  ]
+}

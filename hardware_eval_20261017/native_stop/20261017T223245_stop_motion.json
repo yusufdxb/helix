@@ -1,0 +1,114 @@
+{
+ "run": "20261017T223245_stop_motion",
+ "stage": "motion",
+ "verdict": "FAIL",
+ "args": {
+  "stage": "motion",
+  "nav_topic": "/helix_hw/nav/cmd_vel",
+  "vx": 0.25,
+  "settle_s": 0.3,
+  "stop_deadline_s": 1.5,
+  "hold_stream_s": 3.0,
+  "abort_speed": 0.4
+ },
+ "git_sha": "1254bbe09f086a2db383cb778ac2b84f13d05128",
+ "utc": "2026-10-17T22:33:06Z",
+ "checks": [
+  {
+   "key": "sup_live",
+   "what": "supervisor status received",
+   "pass": true
+  },
+  {
+   "key": "sink_live",
+   "what": "sink status received",
+   "pass": true
+  },
+  {
+   "key": "state_live",
+   "what": "SportModeState received",
+   "pass": true
+  },
+  {
+   "key": "nominal",
+   "what": "supervisor NOMINAL",
+   "pass": true,
+   "state": "NOMINAL",
+   "faults": []
+  },
+  {
+   "key": "actuation",
+   "what": "supervisor actuation_enabled",
+   "pass": true
+  },
+  {
+   "key": "sink_mode",
+   "what": "sink mode in ('armed',)",
+   "pass": true,
+   "mode": "armed"
+  },
+  {
+   "key": "feedback",
+   "what": "sink feedback available",
+   "pass": true
+  },
+  {
+   "key": "still",
+   "what": "robot still before the stage",
+   "pass": true,
+   "v": 0.00967709834490927,
+   "yaw": -0.0021305286791175604
+  },
+  {
+   "key": "standing",
+   "what": "robot standing (body_height > 0.25 m)",
+   "pass": true,
+   "body_height": 0.3186787962913513
+  },
+  {
+   "key": "moving",
+   "what": "robot measured moving (> 0.05 m/s) under vx=0.25",
+   "pass": false,
+   "v": 0.43061933518082063
+  }
+ ],
+ "high_rate_events_removed": {
+  "state": 1190,
+  "odom": 599
+ },
+ "bag": {
+  "raw_bag_sha256": "7bd86d79de99299ab5a932781a22e938964df5a5385865703d052dc08da5a06d",
+  "sport_requests_by_api_id": {
+   "1003": 41,
+   "1008": 1
+  },
+  "responses_by_api_id_and_code": {
+   "1003:0": 41,
+   "1008:0": 1
+  },
+  "requests_without_response": 0,
+  "request_id_sequence_breaks": 0,
+  "responses_to_unknown_ids": 0
+ },
+ "events": [
+  {"stop_acked": true, "stop_ack_sent_at": 3750.886130656, "stop_acked_at": 3750.88692768, "stopped": true, "stopped_since": 3736.423325856, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3750.92526816},
+  {"reason": "NO_LIVE_INPUT", "hold_fault_id": "", "out_vx": 0.0, "kind": "arb", "t": 3750.926715168},
+  {"state": "NOMINAL", "hold": false, "hold_id": "", "reason": "all critical expected nodes beating", "hold_requested_at": 0.0, "arbiter_ack_at": 0.0, "controller_ack_at": 0.0, "motion_stopped_at": 0.0, "active_faults": [], "kind": "sup", "t": 3751.308707168},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367354, "kind": "req", "t": 3751.406478656},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367355, "kind": "req", "t": 3751.9068184},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367356, "kind": "req", "t": 3752.42713136},
+  {"reason": "SOURCE", "hold_fault_id": "", "out_vx": 0.25, "kind": "arb", "t": 3752.920164256},
+  {"api_id": 1008, "reason": "MOVE", "x": 0.25, "sent": true, "request_id": 276367357, "kind": "req", "t": 3752.92097504},
+  {"stop_acked": false, "stop_ack_sent_at": 3752.425988832, "stop_acked_at": 3752.427188448, "stopped": true, "stopped_since": 3736.423325856, "last_api_id": 1008, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3752.925196},
+  {"why": "overspeed", "v": 0.43061933518082063, "odom": 0.014979625296028396, "kind": "abort", "t": 3752.946049984},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367358, "kind": "req", "t": 3752.946878976},
+  {"stop_acked": true, "stop_ack_sent_at": 3752.946374624, "stop_acked_at": 3752.947572672, "stopped": true, "stopped_since": 3736.423325856, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3752.947926272},
+  {"stop_acked": true, "stop_ack_sent_at": 3752.946374624, "stop_acked_at": 3752.947572672, "stopped": false, "stopped_since": 3736.423325856, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3752.9734736},
+  {"stop_acked": true, "stop_ack_sent_at": 3752.946374624, "stop_acked_at": 3752.947572672, "stopped": true, "stopped_since": 3753.37300896, "last_api_id": 1003, "last_ack_code": 0, "mode": "armed", "kind": "sink", "t": 3753.373482016},
+  {"reason": "NO_LIVE_INPUT", "hold_fault_id": "", "out_vx": 0.0, "kind": "arb", "t": 3753.466333472},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367359, "kind": "req", "t": 3753.466979456},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367360, "kind": "req", "t": 3753.986596672},
+  {"api_id": 1003, "reason": "ZERO", "x": 0.0, "sent": true, "request_id": 276367361, "kind": "req", "t": 3754.486447456},
+  {"reason": "SOURCE", "hold_fault_id": "", "out_vx": 0.0, "kind": "arb", "t": 3754.952840448}
+ ]
+}
