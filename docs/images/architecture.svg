@@ -91,6 +91,6 @@
 
 <!-- Footer: scope disclaimer -->
 <rect x="42" y="418" width="596" height="44" rx="8" fill="none" stroke="#2a2d3e" stroke-width="0.5" stroke-dasharray="4 3"/>
-<text x="340" y="438" text-anchor="middle" font-family="monospace" font-size="10" fill="#475569">Proposed extensions (not implemented): recovery engine, LLM diagnosis,</text>
-<text x="340" y="452" text-anchor="middle" font-family="monospace" font-size="10" fill="#475569">web dashboard, hardware-specific deployment (GO2 / Jetson)</text>
+<text x="340" y="438" text-anchor="middle" font-family="monospace" font-size="10" fill="#475569">Implemented stack: sensing, diagnosis, gated recovery, native C++ supervisor &amp; arbiter,</text>
+<text x="340" y="452" text-anchor="middle" font-family="monospace" font-size="10" fill="#475569">replay dashboard, bounded GO2 / Jetson trials (walking stop remains unverified)</text>
 </svg>
