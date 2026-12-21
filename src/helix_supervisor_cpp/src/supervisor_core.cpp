@@ -7,6 +7,7 @@
 #include "helix_supervisor_cpp/supervisor_core.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,6 +23,10 @@ constexpr const char * kAnomaly = "ANOMALY";
 constexpr const char * kCrash = "CRASH";
 constexpr const char * kLogPattern = "LOG_PATTERN";
 constexpr std::int64_t kSeverityCritical = 3;
+constexpr const char * kUnnamed = "(unnamed)";
+// Sink stamps come from this host's monotonic clock, so none can be later
+// than its receipt here. The slack only absorbs rounding.
+constexpr double kClockSlackSec = 0.001;
 
 bool starts_with(const std::string & s, const std::string & prefix)
 {
@@ -30,8 +35,9 @@ bool starts_with(const std::string & s, const std::string & prefix)
 
 void require_positive(double v, const char * name)
 {
-  if (!(v > 0.0)) {
-    throw std::invalid_argument(std::string(name) + " must be > 0");
+  // An infinite timeout never expires, which disables the check it bounds.
+  if (!std::isfinite(v) || !(v > 0.0)) {
+    throw std::invalid_argument(std::string(name) + " must be finite and > 0");
   }
 }
 
@@ -61,9 +67,10 @@ void validate(const Config & c)
   require_positive(c.arbiter_ack_timeout_s, "arbiter_ack_timeout_s");
   require_positive(c.controller_ack_timeout_s, "controller_ack_timeout_s");
   require_positive(c.motion_stop_timeout_s, "motion_stop_timeout_s");
+  require_positive(c.sink_feedback_timeout_s, "sink_feedback_timeout_s");
   require_positive(c.log_only_expiry_s, "log_only_expiry_s");
-  if (c.clear_hold_s < 0.0) {
-    throw std::invalid_argument("clear_hold_s must be >= 0");
+  if (!std::isfinite(c.clear_hold_s) || c.clear_hold_s < 0.0) {
+    throw std::invalid_argument("clear_hold_s must be finite and >= 0");
   }
 }
 
@@ -134,6 +141,7 @@ void SupervisorCore::start(double now)
   hold_requested_at_ = cleared_at_ = 0.0;
   arbiter_conflict_ = motion_violation_ = false;
   have_fb_ = false;
+  last_fb_at_ = 0.0;
   reason_ = "supervision started";
   last_state_ = State::kStarting;
   audit("TRANSITION", to_string(State::kStarting), "TRANSITION", "", reason_, 0.0, now);
@@ -143,12 +151,14 @@ void SupervisorCore::start(double now)
 // -- events -------------------------------------------------------------------
 
 void SupervisorCore::on_fault(
-  const std::string & type, const std::string & source, std::int64_t severity,
+  const std::string & type, const std::string & reported_source, std::int64_t severity,
   const std::string & detail, double now)
 {
-  if (!started_ || source.empty()) {
+  if (!started_) {
     return;
   }
+  // A fault without a source is still a fault: dropping it would fail open.
+  const std::string source = reported_source.empty() ? kUnnamed : reported_source;
   const std::string key = key_of(type, source);
   auto it = faults_.find(key);
   if (it == faults_.end()) {
@@ -159,6 +169,13 @@ void SupervisorCore::on_fault(
     it = faults_.emplace(key, std::move(f)).first;
   }
   Fault & f = it->second;
+  if (f.active && f.stop_worthy && severity < f.severity) {
+    // A milder report on the same key is not clearance evidence. Keep the
+    // severity, latch and detail that caused the stop until it is cleared.
+    f.last_at = now;
+    finish(now);
+    return;
+  }
   f.severity = severity;
   f.detail = detail;
   classify(f);
@@ -229,8 +246,21 @@ void SupervisorCore::on_arbiter_status(
 
 void SupervisorCore::on_sink_feedback(const SinkFeedback & fb, double now)
 {
+  // A stamp from the future belongs to another clock (remote sink, replayed
+  // bag). It would make an old StopMove look newer than this hold.
+  const double latest = now + kClockSlackSec;
+  if (fb.stop_ack_sent_at > latest || fb.stop_acked_at > latest || fb.state_at > latest) {
+    if (!clock_mismatch_) {
+      clock_mismatch_ = true;
+      bump("sink feedback ignored: its stamps are ahead of the supervisor clock");
+    }
+    finish(now);
+    return;
+  }
+  clock_mismatch_ = false;
   last_fb_ = fb;
   have_fb_ = true;
+  last_fb_at_ = now;
   if (!episode_ || !cfg_.actuation_enabled) {
     return;
   }
@@ -293,6 +323,15 @@ bool SupervisorCore::operator_release(double now, std::string & why)
       audit(
         "TRANSITION", "LATCH_CLEARED", "TRANSITION", f.rule,
         "operator cleared latched " + key, 0.0, now);
+    } else if (f.active && f.type == kCrash && nodes_.count(f.source) == 0) {
+      // A CRASH reported for a node that never sent a heartbeat (for example
+      // by a log rule) has no clearance evidence to wait for. Without this
+      // the hold could only end by restarting the supervisor.
+      f.active = false;
+      f.cleared_at = now;
+      audit(
+        "TRANSITION", "CRASH_ACKNOWLEDGED", "TRANSITION", f.rule,
+        "operator acknowledged " + key + " (node never sent a heartbeat)", 0.0, now);
     }
   }
   if (any_stop_active()) {
@@ -608,8 +647,12 @@ void SupervisorCore::update_stage(double now)
       }
     }
   }
+  // Acked and confirmed both rest on sink feedback. Once it stops arriving,
+  // or the sink itself says the robot state is stale, they are history.
+  const bool feedback_lost = proven >= Stage::kAcked && (!last_fb_.feedback_available ||
+    now - last_fb_at_ > cfg_.sink_feedback_timeout_s);
   bool timed_out = false;
-  if (arbiter_conflict_ || motion_violation_) {
+  if (arbiter_conflict_ || motion_violation_ || feedback_lost) {
     timed_out = true;
   } else if (proven == Stage::kConfirmed) {
     timed_out = false;
@@ -626,6 +669,8 @@ void SupervisorCore::update_stage(double now)
         why = "arbiter passed a source command while holding";
       } else if (motion_violation_) {
         why = "robot motion measured while holding";
+      } else if (feedback_lost) {
+        why = "sink feedback lost while holding: the stop is no longer verified";
       } else if (proven == Stage::kRequested) {
         why = "no arbiter HELIX_HOLD for this hold within arbiter_ack_timeout_s";
       } else if (proven == Stage::kApplied) {

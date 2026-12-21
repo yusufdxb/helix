@@ -22,7 +22,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -87,6 +89,7 @@ public:
     declare_parameter("arbiter_ack_timeout_s", d.arbiter_ack_timeout_s);
     declare_parameter("controller_ack_timeout_s", d.controller_ack_timeout_s);
     declare_parameter("motion_stop_timeout_s", d.motion_stop_timeout_s);
+    declare_parameter("sink_feedback_timeout_s", d.sink_feedback_timeout_s);
     declare_parameter("hold_rate_hz", 20.0);
     declare_parameter("tick_rate_hz", 20.0);
     declare_parameter("status_rate_hz", 2.0);
@@ -121,6 +124,7 @@ public:
     c.arbiter_ack_timeout_s = get_parameter("arbiter_ack_timeout_s").as_double();
     c.controller_ack_timeout_s = get_parameter("controller_ack_timeout_s").as_double();
     c.motion_stop_timeout_s = get_parameter("motion_stop_timeout_s").as_double();
+    c.sink_feedback_timeout_s = get_parameter("sink_feedback_timeout_s").as_double();
     try {
       core_ = std::make_unique<SupervisorCore>(c);
     } catch (const std::invalid_argument & e) {
@@ -128,8 +132,9 @@ public:
       return CallbackReturn::FAILURE;
     }
     for (const char * rate : {"hold_rate_hz", "tick_rate_hz", "status_rate_hz"}) {
-      if (!(get_parameter(rate).as_double() > 0.0)) {
-        RCLCPP_ERROR(get_logger(), "refusing to configure: %s must be > 0", rate);
+      const double hz = get_parameter(rate).as_double();
+      if (!std::isfinite(hz) || !(hz > 0.0)) {
+        RCLCPP_ERROR(get_logger(), "refusing to configure: %s must be finite and > 0", rate);
         return CallbackReturn::FAILURE;
       }
     }
@@ -192,6 +197,19 @@ public:
           arbiter_challenge_ = m->release_challenge;
           arbiter_protective_latched_ = m->protective_latched;
           arbiter_seen_at_ = steady_now();
+        } else if (m->protective_latched && m->supervisor_epoch > epoch_ &&
+          m->supervisor_epoch < std::numeric_limits<std::uint64_t>::max())
+        {
+          // The arbiter drops every hold older than the newest epoch it has
+          // accepted. After a wall-clock step backwards a restarted
+          // supervisor would stay unheard until the arbiter restarts too.
+          // Moving past that epoch only restores the hold stream: an epoch
+          // change re-latches the arbiter, so motion still needs an operator.
+          // Only done while the arbiter is latched, so a leftover supervisor
+          // can never take over from a newer one that has been released.
+          RCLCPP_WARN(get_logger(), "arbiter holds a newer epoch (clock stepped back?); advancing");
+          epoch_ = m->supervisor_epoch + 1;
+          publish_hold();
         }
         core_->on_arbiter_status(m->reason, m->hold_fault_id, steady_now());
         flush();

@@ -8,7 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -69,6 +69,18 @@ bool has_action(
     }
   }
   return false;
+}
+
+/// run(), plus the 20 Hz sink status of a robot that is still.
+void run_with_sink(
+  SupervisorCore & s, double t0, double t1, const std::vector<std::string> & beating)
+{
+  for (double t = t0; t <= t1 + 1e-9; t += 0.05) {
+    SinkFeedback fb = s.last_feedback();
+    fb.state_at = t;
+    s.on_sink_feedback(fb, t);
+    run(s, t, t, beating);
+  }
 }
 
 /// Drive a hold through arbiter ack, controller ack and measured stop.
@@ -174,7 +186,7 @@ TEST(SupervisorClear, SilenceNeverReleases)
   auto s = started();
   s.on_fault("ANOMALY", kCloud, 2, "stale", 1.0);
   confirm_stop(s, 1.01);
-  run(s, 1.05, 30.0, {kDetector, kRates});
+  run_with_sink(s, 1.05, 30.0, {kDetector, kRates});
   EXPECT_TRUE(s.hold());
   EXPECT_EQ(s.state(), State::kStopConfirmed);
 }
@@ -202,8 +214,9 @@ TEST(SupervisorClear, RefaultDuringClearingKeepsSameEpisode)
   auto s = started();
   s.on_fault("ANOMALY", kCloud, 2, "stale", 1.0);
   confirm_stop(s, 1.01);
+  run_with_sink(s, 1.05, 1.95, {kDetector, kRates});
   s.on_fault_clear("ANOMALY", kCloud, 2.0);
-  run(s, 2.05, 3.0, {kDetector, kRates});
+  run_with_sink(s, 2.05, 3.0, {kDetector, kRates});
   s.on_fault("ANOMALY", kCloud, 2, "z", 3.0);
   EXPECT_EQ(s.state(), State::kStopConfirmed);
   EXPECT_EQ(s.hold_episodes(), 1u);
@@ -258,6 +271,85 @@ TEST(SupervisorClear, LogOnlyFaultExpiresWithoutHolding)
   EXPECT_TRUE(s.fault("ANOMALY:rate_hz/gnss")->active);
   run(s, 1.05, 11.2, {kDetector, kRates});
   EXPECT_FALSE(s.fault("ANOMALY:rate_hz/gnss")->active);
+}
+
+// A milder report on the same key used to reclassify the fault as not
+// stop-worthy, which released the hold with no clearance evidence at all.
+TEST(SupervisorClear, MilderReportIsNotClearance)
+{
+  auto s = started();                       // auto_resume is on
+  s.on_fault("ANOMALY", kCloud, 2, "stale", 1.0);
+  ASSERT_TRUE(s.hold());
+  s.on_fault("ANOMALY", kCloud, 1, "warning", 1.5);
+  EXPECT_TRUE(s.fault("ANOMALY:rate_hz/utlidar_cloud")->stop_worthy);
+  EXPECT_EQ(s.fault("ANOMALY:rate_hz/utlidar_cloud")->severity, 2);
+  run(s, 1.55, 30.0, {kDetector, kRates});
+  EXPECT_TRUE(s.hold());
+  s.on_fault_clear("ANOMALY", kCloud, 30.0);   // evidence still clears it
+  run(s, 30.05, 32.5, {kDetector, kRates});
+  EXPECT_FALSE(s.hold());
+}
+
+// log_rules.yaml has severity 1, 2 and 3 LOG_PATTERN rules, and all of them
+// use the logging node as the source, so this happens with shipped rules.
+TEST(SupervisorClear, MilderLogLineDoesNotUnlatchACriticalOne)
+{
+  auto s = started();
+  s.on_fault("LOG_PATTERN", "planner", 3, "costmap failed", 1.0);
+  s.on_fault("LOG_PATTERN", "planner", 1, "transform timeout", 1.5);
+  const auto * f = s.fault("LOG_PATTERN:planner");
+  EXPECT_TRUE(f->latched);
+  EXPECT_TRUE(f->stop_worthy);
+  EXPECT_EQ(f->detail, "costmap failed");
+  s.on_fault_clear("LOG_PATTERN", "planner", 2.0);
+  run(s, 2.05, 30.0, {kDetector, kRates});
+  EXPECT_TRUE(s.fault("LOG_PATTERN:planner")->active);
+  EXPECT_TRUE(s.hold());
+}
+
+TEST(SupervisorClear, WorseReportStillEscalates)
+{
+  auto s = started();
+  s.on_fault("LOG_PATTERN", "planner", 1, "transform timeout", 1.0);
+  EXPECT_FALSE(s.hold());
+  s.on_fault("LOG_PATTERN", "planner", 3, "costmap failed", 1.5);
+  EXPECT_TRUE(s.hold());
+  EXPECT_TRUE(s.fault("LOG_PATTERN:planner")->latched);
+}
+
+TEST(SupervisorFault, CriticalFaultWithoutSourceIsNotDropped)
+{
+  auto s = started();
+  s.on_fault("LOG_PATTERN", "", 3, "FATAL", 1.0);
+  EXPECT_TRUE(s.hold());
+  EXPECT_EQ(s.hold_id(), "(unnamed)");
+  std::string why;
+  EXPECT_TRUE(s.operator_release(2.0, why)) << why;
+}
+
+// A log rule can report CRASH for a node that has no heartbeat. Nothing can
+// ever prove it alive, so only the operator can end that hold.
+TEST(SupervisorCrash, CrashOfNodeWithoutHeartbeatNeedsOperator)
+{
+  auto c = base_config();
+  c.critical_nodes = {"*"};
+  auto s = started(c);
+  s.on_fault("CRASH", "motor_driver", 3, "emergency stop", 1.0);
+  run(s, 1.05, 20.0, {kDetector, kRates});
+  EXPECT_TRUE(s.hold());
+  std::string why;
+  EXPECT_TRUE(s.operator_release(20.0, why)) << why;
+  EXPECT_FALSE(s.hold());
+}
+
+TEST(SupervisorCrash, OperatorCannotAcknowledgeAMissingExpectedNode)
+{
+  SupervisorCore s(base_config());
+  s.start(0.0);
+  run(s, 0.0, 6.0, {kDetector});            // rate monitor never beats
+  std::string why;
+  EXPECT_FALSE(s.operator_release(6.0, why));
+  EXPECT_TRUE(s.hold());
 }
 
 // --- one state machine, one enable flag --------------------------------------
@@ -394,6 +486,61 @@ TEST(SupervisorAck, ArbiterPassingSourceDuringHoldIsUnconfirmed)
   EXPECT_EQ(s.state(), State::kHoldApplied);
 }
 
+// The sink process dies after the stop was confirmed. The hold stays, but
+// "confirmed" must not outlive the measurements it was based on.
+TEST(SupervisorAck, SinkLossAfterConfirmIsUnconfirmed)
+{
+  auto s = started();
+  s.on_fault("ANOMALY", kCloud, 2, "stale", 1.0);
+  confirm_stop(s, 1.01);
+  run_with_sink(s, 1.05, 3.0, {kDetector, kRates});
+  ASSERT_EQ(s.state(), State::kStopConfirmed);
+  run(s, 3.05, 3.45, {kDetector, kRates});  // sink silent, inside the timeout
+  EXPECT_EQ(s.state(), State::kStopConfirmed);
+  run(s, 3.5, 4.0, {kDetector, kRates});
+  EXPECT_EQ(s.state(), State::kStopUnconfirmed);
+  EXPECT_TRUE(s.hold());
+  EXPECT_NE(s.reason().find("sink feedback lost"), std::string::npos);
+  run_with_sink(s, 4.05, 4.1, {kDetector, kRates});   // sink is back, robot still
+  EXPECT_EQ(s.state(), State::kStopConfirmed);
+}
+
+// The sink is alive but its robot state topic went quiet.
+TEST(SupervisorAck, StaleRobotStateIsUnconfirmed)
+{
+  auto s = started();
+  s.on_fault("ANOMALY", kCloud, 2, "stale", 1.0);
+  confirm_stop(s, 1.01);
+  ASSERT_EQ(s.state(), State::kStopConfirmed);
+  SinkFeedback fb = s.last_feedback();
+  fb.feedback_available = false;
+  s.on_sink_feedback(fb, 1.5);
+  EXPECT_EQ(s.state(), State::kStopUnconfirmed);
+  EXPECT_TRUE(s.hold());
+}
+
+// Stamps from another clock would make a StopMove sent before the hold look
+// newer than it.
+TEST(SupervisorAck, FeedbackFromAnotherClockIsIgnored)
+{
+  auto s = started();
+  s.on_fault("ANOMALY", kCloud, 2, "stale", 1.0);
+  s.on_arbiter_status("HELIX_HOLD", kCloud, 1.01);
+  SinkFeedback fb;
+  fb.feedback_available = true;
+  fb.stop_acked = true;
+  fb.stop_ack_sent_at = 5000.0;
+  fb.stop_acked_at = 5000.01;
+  fb.stopped = true;
+  fb.state_at = 5000.02;
+  s.on_sink_feedback(fb, 1.02);
+  EXPECT_EQ(s.state(), State::kHoldApplied);
+  EXPECT_FALSE(s.feedback_seen());
+  run(s, 1.05, 2.8, {kDetector, kRates});
+  EXPECT_EQ(s.state(), State::kStopUnconfirmed);
+  EXPECT_TRUE(s.hold());
+}
+
 TEST(SupervisorAck, WithoutControllerAckHoldAppliedIsTerminal)
 {
   auto c = base_config();
@@ -413,6 +560,24 @@ TEST(SupervisorConfig, RejectsUnsafeTimeouts)
   c = base_config();
   c.clear_hold_s = -1.0;
   EXPECT_THROW(SupervisorCore{c}, std::invalid_argument);
+}
+
+// An infinite timeout passes "> 0" but silently disables what it bounds.
+TEST(SupervisorConfig, RejectsNonFiniteTimeouts)
+{
+  const double inf = std::numeric_limits<double>::infinity();
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  for (double bad : {inf, nan}) {
+    for (auto field : {&Config::startup_grace_s, &Config::heartbeat_timeout_s,
+        &Config::heartbeat_clear_s, &Config::clear_hold_s, &Config::arbiter_ack_timeout_s,
+        &Config::controller_ack_timeout_s, &Config::motion_stop_timeout_s,
+        &Config::sink_feedback_timeout_s, &Config::log_only_expiry_s})
+    {
+      Config c = base_config();
+      c.*field = bad;
+      EXPECT_THROW(SupervisorCore{c}, std::invalid_argument);
+    }
+  }
 }
 
 TEST(SupervisorAudit, TransitionsAreRecordedInOrder)

@@ -20,6 +20,11 @@
 //                  for heartbeat_clear_s after the fault.
 //     LOG_PATTERN  critical ones are LATCHED: only an operator release
 //                  clears them (a log line has no "recovered" counterpart).
+//   While a stop-worthy fault is active, a milder report on the same key
+//   changes nothing: it is not clearance evidence. A fault with no source is
+//   tracked as "(unnamed)", never dropped. A CRASH reported for a node that
+//   never sent a heartbeat has no evidence to wait for, so an operator
+//   release acknowledges it.
 //   Log-only faults (not stop-worthy) that have no clear signal expire after
 //   log_only_expiry_s; they never affect the hold.
 //
@@ -38,7 +43,10 @@
 //   HOLD_APPLIED -> controller ack -> STOP_ACKED -> measured stop ->
 //   STOP_CONFIRMED. A missing ack or measured stop past its timeout gives
 //   STOP_UNCONFIRMED (hold stays asserted); late evidence still advances it.
-//   Motion measured while confirmed drops back to STOP_UNCONFIRMED.
+//   Motion measured while confirmed drops back to STOP_UNCONFIRMED, and so
+//   does losing sink feedback for sink_feedback_timeout_s: a stop that can no
+//   longer be measured is not reported as confirmed. Feedback stamped ahead
+//   of this host's steady clock is ignored.
 //   All stop-worthy faults cleared -> CLEARING; still clear after
 //   clear_hold_s -> release (auto_resume and no latched fault in the
 //   episode) or AWAIT_RELEASE (operator). Any stop-worthy fault during
@@ -93,10 +101,11 @@ struct Config
   double arbiter_ack_timeout_s{0.25};
   double controller_ack_timeout_s{1.5};
   double motion_stop_timeout_s{3.0};
+  double sink_feedback_timeout_s{0.5};   // the sink publishes its status at 20 Hz
 };
 
 /// Throws std::invalid_argument for a configuration that cannot be safe
-/// (non-positive timeouts, negative windows).
+/// (non-positive or non-finite timeouts, negative windows).
 void validate(const Config & c);
 
 struct Fault
@@ -152,7 +161,7 @@ public:
 
   // -- events --------------------------------------------------------------
   void on_fault(
-    const std::string & type, const std::string & source, std::int64_t severity,
+    const std::string & type, const std::string & reported_source, std::int64_t severity,
     const std::string & detail, double now);
   void on_fault_clear(const std::string & type, const std::string & source, double now);
   void on_heartbeat(const std::string & node, double now);
@@ -253,6 +262,8 @@ private:
   State last_state_{State::kStarting};
   SinkFeedback last_fb_;
   bool have_fb_{false};
+  double last_fb_at_{0.0};          // receipt time of last_fb_
+  bool clock_mismatch_{false};
   std::uint64_t revision_{0};
   std::vector<AuditEvent> audit_;
 };
