@@ -16,7 +16,7 @@
 #                      robot motion to fall below the stop threshold
 #   STOP_CONFIRMED     measured motion is below the stop threshold
 #   STOP_UNCONFIRMED   an acknowledgment or the measured stop did not arrive in
-#                      time; the hold stays asserted, operator attention needed
+#                      time, or sink feedback was lost afterwards; the hold stays asserted, operator attention needed
 #   CLEARING           every stop-worthy fault has cleared; the hold stays
 #                      until they have stayed clear for clear_hold_s
 #   AWAIT_RELEASE      faults cleared, release needs an operator (auto_resume
