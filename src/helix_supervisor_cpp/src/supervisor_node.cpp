@@ -193,13 +193,13 @@ public:
     sub_arbiter_ = create_subscription<helix_msgs::msg::ArbiterStatus>(
       get_parameter("arbiter_status_topic").as_string(), reliable(50),
       [this](helix_msgs::msg::ArbiterStatus::ConstSharedPtr m) {
+        const bool outranked = m->supervisor_epoch > epoch_ &&
+        m->supervisor_epoch < std::numeric_limits<std::uint64_t>::max();
         if (m->supervisor_epoch == epoch_) {
           arbiter_challenge_ = m->release_challenge;
           arbiter_protective_latched_ = m->protective_latched;
           arbiter_seen_at_ = steady_now();
-        } else if (m->protective_latched && m->supervisor_epoch > epoch_ &&
-          m->supervisor_epoch < std::numeric_limits<std::uint64_t>::max())
-        {
+        } else if (m->protective_latched && outranked) {
           // The arbiter drops every hold older than the newest epoch it has
           // accepted. After a wall-clock step backwards a restarted
           // supervisor would stay unheard until the arbiter restarts too.

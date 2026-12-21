@@ -268,3 +268,30 @@ def test_unsafe_configuration_is_refused(make, bad):
     r = make(**bad)
     assert not r.transition(Transition.TRANSITION_CONFIGURE)
     assert 'refusing to configure' in r.log()
+
+
+def test_phm_advisory_is_recorded_but_never_holds(make):
+    """Simulated /phm/health messages through the armed supervisor process."""
+    from helix_diagnosis.phm_bridge import to_advisory_fault
+    msg = {'header': {'stamp': {'sec': 1, 'nanosec': 0}, 'frame_id': ''}, 'state': 3,
+           'score': 1.0, 'reason': 'collapse', 'source': 'phm_ood', 'suggested_action': 3}
+    r = make()
+    r.activate()
+    r.reach('NOMINAL')
+    assert r.spin(lambda: not r.holds[-1].hold)
+    n = len(r.holds)
+    # The second source imitates the metric that does stop the robot.
+    for source in ('phm_ood', CLOUD):
+        a = to_advisory_fault(dict(msg, source=source))
+        for _ in range(20):
+            r.pub_fault.publish(FaultEvent(
+                node_name=a.node_name, fault_type=a.fault_type, severity=a.severity,
+                detail=a.detail, timestamp=a.timestamp, context_keys=list(a.context_keys),
+                context_values=list(a.context_values)))
+            r.spin(lambda: False, 0.02)
+    assert r.spin(lambda: len(r.status[-1].active_faults) == 2, 5.0), r.log()
+    assert list(r.status[-1].active_faults) == ['ANOMALY:phm/phm_ood', f'ANOMALY:phm/{CLOUD}']
+    assert list(r.status[-1].active_stop_worthy) == [0, 0]
+    assert r.state() == 'NOMINAL' and not any(h.hold for h in r.holds[n:])
+    r.fault()                                        # HELIX's own evidence still stops
+    assert r.spin(lambda: r.holds[-1].hold, 5.0), r.log()
