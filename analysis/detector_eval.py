@@ -84,7 +84,9 @@ HORIZONS = {"slowdrift_70": 330.0}
 def load_json(path: Path) -> List[Sample]:
     d = json.loads(path.read_text())
     out = []
-    for s in d["samples"]:
+    for metric, series in d.get("series", {}).items():   # derive_metrics.py layout
+        out.extend((float(t), metric, math.nan if v is None else float(v)) for t, v in series)
+    for s in d.get("samples", ()):
         v = s["value"]
         out.append((float(s["t"]), s["metric"], math.nan if v is None else float(v)))
     return sorted(out, key=lambda x: x[0])
