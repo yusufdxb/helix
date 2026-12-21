@@ -27,10 +27,14 @@
 //     reference lets a sustained fault fill its own window, so the z-score
 //     decays below threshold at about the time the duration gate opens
 //     (self-masking); freezing keeps the pre-fault baseline.
-//   * std_floor_rel > 0: z is computed against max(std, std_floor_rel*|mean|).
-//     A very steady rate (std ~0.3 % of mean) otherwise turns sub-percent
-//     jitter into a large z; the floor states the smallest relative change
-//     that can count as a fault. It also makes a flat window evaluable.
+//   * std_floor_rel > 0 or std_floor_abs > 0: z is computed against
+//     max(std, std_floor_rel*|mean|, std_floor_abs). A very steady rate
+//     (std ~0.3 % of mean) otherwise turns sub-percent jitter into a large z;
+//     the relative floor states the smallest relative change that can count
+//     as a fault, while std_floor_abs protects near-zero stationary metrics
+//     (such as pose/displacement_rate_m_s on a standing or lying robot) where
+//     std_floor_rel*|mean| approaches zero. Either floor makes a flat window
+//     evaluable.
 //   * duration_tolerance_s: the duration gate passes at
 //     elapsed + tolerance >= min_anomaly_duration_s. With samples on a fixed
 //     0.5 s grid a 2.0 s gate sits exactly on a sample, and sub-ms jitter
@@ -74,6 +78,7 @@ struct AnomalyParams
   double min_anomaly_duration_s{2.0};
   bool freeze_baseline{false};
   double std_floor_rel{0.0};
+  double std_floor_abs{0.0};
   double duration_tolerance_s{0.0};
   std::int64_t clear_samples{0};
   double clear_zscore{0.0};          // <= 0: use zscore_threshold

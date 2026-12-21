@@ -33,6 +33,7 @@ AnomalyDetectorNode::AnomalyDetectorNode(const rclcpp::NodeOptions & options)
   // reference behavior, so the Python node needs no counterpart.
   declare_parameter<bool>("freeze_baseline", false);
   declare_parameter<double>("std_floor_rel", 0.0);
+  declare_parameter<double>("std_floor_abs", 0.0);
   declare_parameter<double>("duration_tolerance_s", 0.0);
   declare_parameter<int>("clear_samples", 0);
   declare_parameter<double>("clear_zscore", 0.0);
@@ -53,6 +54,7 @@ AnomalyDetectorNode::on_configure(const rclcpp_lifecycle::State &)
   p.min_anomaly_duration_s = get_parameter("min_anomaly_duration_s").as_double();
   p.freeze_baseline = get_parameter("freeze_baseline").as_bool();
   p.std_floor_rel = get_parameter("std_floor_rel").as_double();
+  p.std_floor_abs = get_parameter("std_floor_abs").as_double();
   p.duration_tolerance_s = get_parameter("duration_tolerance_s").as_double();
   p.clear_samples = get_parameter("clear_samples").as_int();
   p.clear_zscore = get_parameter("clear_zscore").as_double();

@@ -90,8 +90,12 @@ SampleResult AnomalyCore::process(
   }
 
   ZScoreResult z = m.stats.evaluate(value);
-  if (params_.std_floor_rel > 0.0 && z.status != ZScoreStatus::kInsufficient) {
-    const double s = std::max(z.std, params_.std_floor_rel * std::fabs(z.mean));
+  if ((params_.std_floor_rel > 0.0 || params_.std_floor_abs > 0.0) &&
+    z.status != ZScoreStatus::kInsufficient)
+  {
+    const double s = std::max(
+      z.std,
+      std::max(params_.std_floor_rel * std::fabs(z.mean), params_.std_floor_abs));
     if (s >= kFlatSignalEpsilon) {
       z.zscore = std::fabs((value - z.mean) / s);
       z.status = ZScoreStatus::kOk;

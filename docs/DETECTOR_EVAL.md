@@ -193,9 +193,15 @@ The proposed point failed held-out again, as it did in round 1: one
   lying capture, plus 6 records on `rate_hz/multiplestate`. These faults
   never assert a hold: `pose/` and `multiplestate` match no
   `stop_metric_prefixes`. They still fill the audit trail. On a lying robot
-  the displacement rate sits near zero, so a floor relative to the mean has
-  almost nothing to work with. An absolute floor is the likely fix; it is
-  not done.
+  the displacement rate sits near zero (`p50 = 0.00054 m/s`) with occasional
+  estimator jumps (`p95 = 0.209 m/s`, `p99 = 0.254 m/s`, `max = 1.015 m/s`),
+  so a floor relative to the mean has almost nothing to work with. `AnomalyCore`
+  now provides an opt-in `std_floor_abs` parameter (default `0.0`, preserving
+  parity and round-2 held-out results): on the 30 min lying DEV capture,
+  `std_floor_abs = 0.005 / 0.01 / 0.02` reduces `pose/displacement_rate_m_s`
+  log-only records from 275 to `223 / 213 / 200` (-18.9% to -27.3%) without
+  affecting `rate_hz/*` metrics. Larger floors would suppress genuine >0.1 m/s
+  motion spikes, so `std_floor_abs` remains opt-in at `0.0` by default.
 - **Synthetic onsets.** Detection uses synthetic onsets on real noise. No
   physical LiDAR fault (occlusion, unplug) has been scored with this
   configuration.

@@ -188,5 +188,16 @@ class TestNoOrphanSurveyReference(unittest.TestCase):
         )
 
 
+class TestCurrentCapabilityClaims(unittest.TestCase):
+    """Public architecture diagrams must not mark implemented tiers unimplemented."""
+
+    def test_architecture_svg_does_not_call_recovery_unimplemented(self):
+        path = os.path.join(ROOT, "docs", "images", "architecture.svg")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("Implemented stack:", text)
+        self.assertNotIn("not implemented): recovery engine", text)
+
+
 if __name__ == "__main__":
     unittest.main()

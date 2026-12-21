@@ -58,6 +58,7 @@ _CPP_DECL = re.compile(
 CPP_EXTENSIONS = {
     "freeze_baseline": "false",
     "std_floor_rel": 0.0,
+    "std_floor_abs": 0.0,
     "duration_tolerance_s": 0.0,
     "clear_samples": 0,
     "clear_zscore": 0.0,

@@ -47,6 +47,7 @@ import json
 import math
 import sqlite3
 import statistics
+import struct
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,10 +90,55 @@ def load_json(path: Path) -> List[Sample]:
     return sorted(out, key=lambda x: x[0])
 
 
+def _decode_float64_multi_array_cdr(blob: bytes) -> Tuple[str, List[float]]:
+    """Decode CDR-encoded std_msgs/msg/Float64MultiArray without rclpy."""
+    if len(blob) < 8:
+        return "", []
+    # 4-byte encapsulation header: [0x00, endian_flag, 0x00, 0x00]
+    endian = "<" if (blob[1] & 0x01) else ">"
+    base = 4
+    pos = 0
+
+    def align(n: int) -> None:
+        nonlocal pos
+        rem = pos % n
+        if rem:
+            pos += n - rem
+
+    def read_u32() -> int:
+        nonlocal pos
+        align(4)
+        (val,) = struct.unpack_from(endian + "I", blob, base + pos)
+        pos += 4
+        return val
+
+    dim_len = read_u32()
+    first_label = ""
+    for idx in range(dim_len):
+        str_len = read_u32()
+        raw = blob[base + pos: base + pos + str_len]
+        pos += str_len
+        label = raw.rstrip(b"\x00").decode("utf-8", errors="replace")
+        if idx == 0:
+            first_label = label
+        _size = read_u32()
+        _stride = read_u32()
+    _data_offset = read_u32()
+    data_len = read_u32()
+    align(8)
+    values = list(struct.unpack_from(f"{endian}{data_len}d", blob, base + pos))
+    return first_label, values
+
+
 def load_bag(path: Path) -> List[Sample]:
-    """/helix/metrics from a rosbag2 sqlite3 directory (needs ROS sourced)."""
-    from rclpy.serialization import deserialize_message
-    from std_msgs.msg import Float64MultiArray
+    """/helix/metrics from a rosbag2 sqlite3 directory (rclpy optional)."""
+    try:
+        from rclpy.serialization import deserialize_message
+        from std_msgs.msg import Float64MultiArray
+    except ImportError:
+        deserialize_message = None
+        Float64MultiArray = None
+
     db = next(path.glob("*.db3")) if path.is_dir() else path
     con = sqlite3.connect(str(db))
     tid = con.execute("SELECT id FROM topics WHERE name='/helix/metrics'").fetchone()
@@ -105,11 +151,19 @@ def load_bag(path: Path) -> List[Sample]:
     out = []
     t0 = rows[0][0] if rows else 0
     for ts, blob in rows:
-        m = deserialize_message(bytes(blob), Float64MultiArray)
-        if not m.layout.dim or not m.layout.dim[0].label:
-            continue
-        for v in m.data:
-            out.append(((ts - t0) / 1e9, m.layout.dim[0].label, float(v)))
+        raw = bytes(blob)
+        if deserialize_message is not None:
+            m = deserialize_message(raw, Float64MultiArray)
+            if not m.layout.dim or not m.layout.dim[0].label:
+                continue
+            label = m.layout.dim[0].label
+            data = [float(v) for v in m.data]
+        else:
+            label, data = _decode_float64_multi_array_cdr(raw)
+            if not label:
+                continue
+        for v in data:
+            out.append(((ts - t0) / 1e9, label, float(v)))
     return out
 
 

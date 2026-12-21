@@ -164,3 +164,22 @@ TEST(AnomalyCore, StaleNanStillFaults)
   ASSERT_GE(n.faults, 1);
   EXPECT_LE(n.first_fault_t - 70.0, 1.0 + 0.25 + kDt);
 }
+
+TEST(AnomalyCore, AbsoluteStdFloorSuppressesNearZeroNoiseAndStillDetectsRealJump)
+{
+  AnomalyParams p = chosen();
+  p.anchor_tolerance_rel = 0.0;
+  p.std_floor_abs = 0.01;
+  AnomalyCore c(p);
+  // Stationary pose metric near 0 m/s with tiny estimator noise (~1e-4 m/s).
+  auto near_zero = [](double t) {return 0.0005 + 0.0001 * std::sin(t);};
+  feed(c, "pose/displacement_rate_m_s", 0.0, 70.0, near_zero);
+  // Small 5 mm/s estimator jitter stays below 4 * 0.01 = 0.04 m/s -> 0 faults.
+  const auto jitter = feed(
+    c, "pose/displacement_rate_m_s", 70.0, 90.0, [](double) {return 0.005;});
+  EXPECT_EQ(jitter.faults, 0);
+  // Sustained 0.15 m/s jump clearly exceeds 4 * 0.01 -> detected.
+  const auto jump = feed(
+    c, "pose/displacement_rate_m_s", 90.0, 100.0, [](double) {return 0.15;});
+  EXPECT_GE(jump.faults, 1);
+}
