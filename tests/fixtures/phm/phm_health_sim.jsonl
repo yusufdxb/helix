@@ -1,0 +1,6 @@
+{"header": {"stamp": {"sec": 1797887974, "nanosec": 756077361}, "frame_id": ""}, "state": 0, "score": 0.0, "reason": "all detectors nominal", "source": "", "suggested_action": 0}
+{"header": {"stamp": {"sec": 1797887975, "nanosec": 756094040}, "frame_id": ""}, "state": 1, "score": 0.30000001192092896, "reason": "rolling spread 0.018 < 0.019", "source": "phm_ood", "suggested_action": 1}
+{"header": {"stamp": {"sec": 1797887976, "nanosec": 806093301}, "frame_id": ""}, "state": 2, "score": 0.6000000238418579, "reason": "rolling spread 0.012 < 0.019", "source": "phm_ood", "suggested_action": 2}
+{"header": {"stamp": {"sec": 1797887977, "nanosec": 856085952}, "frame_id": ""}, "state": 3, "score": 0.949999988079071, "reason": "rolling spread 0.002 < 0.019", "source": "phm_ood", "suggested_action": 3}
+{"header": {"stamp": {"sec": 1797887979, "nanosec": 456093349}, "frame_id": ""}, "state": 3, "score": 0.949999988079071, "reason": "stale:phm_ood", "source": "phm_ood", "suggested_action": 1}
+{"header": {"stamp": {"sec": 1797887980, "nanosec": 506100920}, "frame_id": ""}, "state": 0, "score": 0.0, "reason": "all detectors nominal", "source": "", "suggested_action": 0}
