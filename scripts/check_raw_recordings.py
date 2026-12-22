@@ -34,7 +34,8 @@ GITLINK = "160000"
 
 # Recordings that were public before this check existed, by path and SHA-256.
 # Whether they stay in the repository is under owner review. Do not add to this
-# list: publish derived metrics instead of the recording.
+# list: publish derived metrics instead of the recording. Keep an entry after its
+# file is removed, because older commits still contain it.
 ALLOWED = {
     # GO2 hardware capture, 2026-10-06
     "hardware_eval_20261006/bags/loaded_standing_observe/bag_0.db3":
@@ -97,8 +98,7 @@ def inspect_content(data: bytes, depth: int = 0):
             return _inspect_tar(data, depth)
         if data.startswith(b"PK\x03\x04"):
             return _inspect_zip(data, depth)
-    except (OSError, EOFError, ValueError, RuntimeError, NotImplementedError,
-            lzma.LZMAError, tarfile.TarError, zipfile.BadZipFile) as exc:
+    except Exception as exc:  # damaged data raises many types; all mean "unreadable"
         return f"archive cannot be inspected ({exc})"
     return None
 
@@ -247,12 +247,14 @@ def check_ci() -> list:
         print("branch deleted, nothing to check")
         return []
     default = event["repository"]["default_branch"]
-    # Not for the default branch: origin/<default> already holds the push.
-    known = [] if event["ref"] == f"refs/heads/{default}" else [f"origin/{default}"]
-    # `before` is all zeros for a new branch and may be gone after a force push.
-    # With nothing left to exclude, the whole history is checked.
-    known.append(event["before"])
-    return check_commits(event["after"], [k for k in known if exists(k)])
+    # A branch or tag is checked in full against the default branch, not only the
+    # latest push, so it stays red until the recording is out of its history.
+    # origin/<default> already holds a push to the default branch itself, so that
+    # is compared with `before`, which may be gone after a force push. With
+    # nothing to exclude, the whole history is checked.
+    on_default = event["ref"] == f"refs/heads/{default}"
+    known = event["before"] if on_default else f"origin/{default}"
+    return check_commits(event["after"], [known] if exists(known) else [])
 
 
 def main(argv=None) -> int:
@@ -263,6 +265,8 @@ def main(argv=None) -> int:
     mode.add_argument("--staged", action="store_true")
     mode.add_argument("--ci", action="store_true")
     args = parser.parse_args(argv)
+    # Paths need not be valid UTF-8; escape what the terminal cannot show.
+    sys.stdout.reconfigure(errors="backslashreplace")
     try:
         if args.staged:
             findings = check_staged()

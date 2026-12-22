@@ -20,10 +20,6 @@ test-sim:
 clean:
 	rm -rf build install log
 
-# Copies the hook so that other hooks in the same directory keep working.
+# Copies the hook and its script into this clone. Run it again to update them.
 install-hooks:
-	@hook="$$(git rev-parse --git-path hooks)/pre-commit"; \
-	if [ -e "$$hook" ] && ! cmp -s scripts/git-hooks/pre-commit "$$hook"; then \
-		echo "$$hook already exists; add scripts/git-hooks/pre-commit to it by hand"; exit 1; \
-	fi; \
-	mkdir -p "$$(dirname "$$hook")" && cp scripts/git-hooks/pre-commit "$$hook" && echo "installed $$hook"
+	@sh scripts/git-hooks/install.sh

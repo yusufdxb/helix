@@ -1,9 +1,10 @@
 name: Recording guard
 
-# Every branch, not only main: a pushed branch is already public.
+# Every branch and tag, not only main: whatever is pushed is already public.
 on:
   push:
     branches: ["**"]
+    tags: ["**"]
   pull_request:
 
 permissions:

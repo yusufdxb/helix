@@ -149,6 +149,23 @@ def test_content_that_cannot_be_inspected_is_rejected(data):
     assert "cannot be inspected" in guard.inspect_content(data)
 
 
+def test_corrupt_deflate_data_is_rejected_cleanly(repo):
+    data = bytearray(gzip.compress(bytes(range(256)) * 50))
+    data[10:40] = b"\xff" * 30
+    repo.commit({"x.gz": bytes(data)})
+    done = repo.check("--range", "main..HEAD")
+    assert done.returncode == 1
+    assert "cannot be inspected" in done.stdout and "Traceback" not in done.stderr
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "ascii"])
+def test_non_utf8_name_is_reported_cleanly(repo, encoding):
+    repo.commit({os.fsdecode(b"caf\xe9.bag"): b"x"})
+    done = repo.check("--range", "main..HEAD", PYTHONIOENCODING=encoding)
+    assert done.returncode == 1
+    assert "caf\\udce9.bag" in done.stdout and "Traceback" not in done.stderr
+
+
 def test_large_file_is_rejected(repo):
     repo.commit({"ok.bin": b"a" * guard.MAX_BYTES})
     assert repo.check("--range", "main..HEAD").returncode == 0
@@ -222,13 +239,15 @@ def test_allowlist_needs_both_path_and_hash(repo, monkeypatch):
     assert [f[1] for f in guard.check_commits(changed, [moved])] == ["ok/a.mcap"]
 
 
-def test_allowlist_is_exactly_the_recordings_in_this_repository():
+def test_only_allowlisted_recordings_are_tracked():
+    """An allowlisted recording may be deleted; its entry stays for the history."""
     tracked = subprocess.run(
         ["git", "ls-files", "-z"], cwd=REPO, check=True, capture_output=True
     ).stdout.decode().split("\0")
-    assert {p for p in tracked if guard.inspect_name(p)} == set(guard.ALLOWED)
+    assert {p for p in tracked if guard.inspect_name(p)} <= set(guard.ALLOWED)
     for path, sha in guard.ALLOWED.items():
-        assert hashlib.sha256((REPO / path).read_bytes()).hexdigest() == sha
+        if (REPO / path).exists():
+            assert hashlib.sha256((REPO / path).read_bytes()).hexdigest() == sha
 
 
 # ── CI events ────────────────────────────────────────────────────────────────
@@ -263,6 +282,28 @@ def test_push_without_a_usable_before(repo, before):
     assert c.check_event("push", push_event("work", before, bad)).returncode == 1
     # On the default branch there is nothing to compare with: check everything.
     assert c.check_event("push", push_event("main", before, main)).returncode == 1
+
+
+@pytest.mark.parametrize("ref", ["refs/heads/work", "refs/tags/v1"])
+def test_branch_stays_red_until_the_recording_leaves_its_history(repo, ref):
+    bad = repo.commit({"x.dat": MCAP})
+    removed = repo.commit({"x.dat": None})
+    repo.git("tag", "-a", "v1", "-m", "v1")
+    after = repo.git("rev-parse", "v1") if "tags" in ref else removed
+    c = clone(repo)
+    assert c.check_event("push", {**push_event("", bad, after), "ref": ref}).returncode == 1
+
+    repo.git("reset", "-q", "--hard", "main")
+    clean = repo.commit({"a.txt": b"a"})
+    c.git("fetch", "-q", "origin", "+work:refs/remotes/origin/work")
+    assert c.check_event("push", push_event("work", removed, clean)).returncode == 0
+
+
+def test_push_to_main_checks_only_the_pushed_range(repo):
+    repo.git("checkout", "-q", "main")
+    before = repo.commit({"old.mcap": MCAP})
+    after = repo.commit({"a.txt": b"a"})
+    assert clone(repo).check_event("push", push_event("main", before, after)).returncode == 0
 
 
 def test_push_to_main_checks_the_merged_commits(repo):
@@ -309,16 +350,52 @@ def test_missing_commit_is_an_error_not_a_pass(repo):
 
 # ── Pre-commit hook ──────────────────────────────────────────────────────────
 
-def test_pre_commit_hook_blocks_a_staged_bag(repo):
-    (repo.path / "scripts").mkdir()
-    shutil.copy(SCRIPT, repo.path / "scripts")
-    hook = repo.path / ".git" / "hooks" / "pre-commit"
-    hook.parent.mkdir(exist_ok=True)
-    shutil.copy(REPO / "scripts" / "git-hooks" / "pre-commit", hook)
-    repo.commit({"a.txt": b"a"})
-    (repo.path / "x.dat").write_bytes(MCAP)
-    repo.git("add", "x.dat")
-    (repo.path / "x.dat").write_bytes(b"clean in the working tree only")
+@pytest.fixture
+def hooked(repo):
+    """main has no guard; the branch work has it."""
+    repo.commit({
+        "scripts/check_raw_recordings.py": SCRIPT.read_bytes(),
+        **{f"scripts/git-hooks/{n}": (REPO / "scripts/git-hooks" / n).read_bytes()
+           for n in ("pre-commit", "install.sh")}})
+    return repo
+
+
+def install(repo, **env):
+    return subprocess.run(
+        ["sh", "scripts/git-hooks/install.sh"], cwd=repo.path, env={**ENV, **env},
+        capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("branch", ["work", "main"])
+def test_hook_works_on_branches_with_and_without_the_script(hooked, branch):
+    assert install(hooked).returncode == 0
+    assert install(hooked).returncode == 0, "installing again must update, not fail"
+    hooked.git("checkout", "-q", branch)
+    hooked.commit({"a.txt": b"a"})
+    (hooked.path / "x.dat").write_bytes(MCAP)
+    hooked.git("add", "x.dat")
+    (hooked.path / "x.dat").write_bytes(b"clean in the working tree only")
     with pytest.raises(subprocess.CalledProcessError) as blocked:
-        repo.git("commit", "-q", "-m", "bag")
-    assert "x.dat" in blocked.value.stdout + blocked.value.stderr
+        hooked.git("commit", "-q", "-m", "bag")
+    assert "REJECTED staged x.dat" in blocked.value.stdout + blocked.value.stderr
+
+
+def test_install_refuses_a_shared_hooks_path(hooked, tmp_path):
+    shared = tmp_path / "shared-hooks"
+    shared.mkdir()
+    config = tmp_path / "gitconfig"
+    config.write_text(f"[core]\n\thooksPath = {shared}\n")
+    done = install(hooked, GIT_CONFIG_GLOBAL=str(config))
+    assert done.returncode == 1
+    assert "core.hooksPath" in done.stderr
+    assert list(shared.iterdir()) == []
+
+
+def test_install_leaves_an_existing_hook_alone(hooked):
+    hook = hooked.path / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    done = install(hooked)
+    assert done.returncode == 1
+    assert "already exists" in done.stderr
+    assert hook.read_text() == "#!/bin/sh\nexit 0\n"
