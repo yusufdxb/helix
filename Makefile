@@ -1,5 +1,5 @@
 # HELIX development targets
-.PHONY: test test-sim build clean
+.PHONY: test test-sim build clean install-hooks
 
 # Disable pytest plugin autoload to avoid the broken anyio/pytest-asyncio combo
 # at <site-packages>/anyio/pytest_plugin.py
@@ -19,3 +19,11 @@ test-sim:
 
 clean:
 	rm -rf build install log
+
+# Copies the hook so that other hooks in the same directory keep working.
+install-hooks:
+	@hook="$$(git rev-parse --git-path hooks)/pre-commit"; \
+	if [ -e "$$hook" ] && ! cmp -s scripts/git-hooks/pre-commit "$$hook"; then \
+		echo "$$hook already exists; add scripts/git-hooks/pre-commit to it by hand"; exit 1; \
+	fi; \
+	mkdir -p "$$(dirname "$$hook")" && cp scripts/git-hooks/pre-commit "$$hook" && echo "installed $$hook"
