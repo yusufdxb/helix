@@ -54,3 +54,30 @@ release tool changed after it. Everything is run again, for all arms, with uncha
   and its queues have depth 1, except for the stop signal.
 - **The release tool** starts a new participant when it finds no gate.
 - All new cases of the `gate` arm were tried once or twice to debug them, and passed.
+
+## Fourth version, after an independent review of `48e2efa`
+
+The third comparison (1083 runs at `27ba0ea`, results in `5264d69`) is complete and superseded. The review found three blockers that it could not show: another gate hid the
+death of this one, a release was accepted while a sender with a wrong clock commanded motion, and a restarted watcher did not stop a gate it had never heard. The gate changed in
+behaviour, so everything is run again, for all arms, in a private network namespace.
+
+**Changed criteria**
+- Owner's rule: after a loss of authority nothing moves again without a deliberate release. A command stream that breaks off *in motion* therefore has to latch. Five cases that
+  allowed fresh commands to go on (navigation or mux frozen or restarted, commands kept back) are now `never`.
+- Where driving stays allowed, a latch of the gate is now a failure.
+- A restarted driver has 1.0 s instead of 2.0 s, and must not receive a single command that asks for motion.
+- **A restarted driver** cannot be stopped before the middleware has connected it to the gate. If that takes longer than the limit, 0.35 s from the
+  connection count instead, and the time to connect is reported. Added after a trial pair in which Fast DDS needed 1.8 s to connect a restarted driver: the gate had latched 0.3 s after
+  the fault and had nobody to tell. That gap is real and stays in the list of what is not covered.
+- **One known exception, called a slip.** A gate that is frozen between its last look at the clock and the sending of a command sends that one command when it wakes, and
+  the stop right after it. Up to 0.05 s of motion within 0.1 s of a wake-up of the gate is counted as a slip, reported, and not a failure. How often this happens is measured separately: 1500 freezes at random
+  moments (`freeze_rate.py`). Prediction: under 1 %, never more than one command per freeze.
+
+**New**
+- Arm `sport`: the gate with Unitree requests as output, in every case of the gate. Any request other than Move and StopMove is a failure.
+- Nine cases: the three blockers (the third in two forms), clocks that disagree in two ways, a goal that ends normally, and a last message that arrives late, for the supervisor and for navigation. The bound for a late message is twice the timeout.
+- Two faults at once, `gate` arm: 200 pairs of the 22 single faults, once per middleware with different orders and gaps, 400 runs. Limits in `cases.pairs()`.
+
+**Runs:** 3 per case, arm and middleware; 5 of 60 s without a fault; the pairs once per middleware; 1500 freezes. 4 at a time.
+
+**Known before:** every case was tried once with the `sport` arm and Cyclone DDS, and a few pairs with Fast DDS, to debug them. All met the criteria except the one described above.

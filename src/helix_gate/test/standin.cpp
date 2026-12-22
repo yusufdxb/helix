@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
     rclcpp::MessageInfo info;
     std::string shown;
     double last = sec();
+    std::fprintf(log, "B %.6f\n", last);  // a new process
     for (helix_gate::Pace pace(500); rclcpp::ok(); pace.wait()) {
       const double now = sec();
       if (now - last > 0.05) std::fprintf(log, "P %.6f %.3f\n", now, now - last);  // this process did not run

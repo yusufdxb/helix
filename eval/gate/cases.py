@@ -5,11 +5,17 @@ Times are seconds after `base`, which is 1 s into steady driving. In a "stop" ca
 
 expect
   never   the robot is still from `hazard + by` until the end of the run. Any motion after that is unintended.
-  fresh   the robot may drive, but only on commands younger than MAX_AGE_S.
+  fresh   the robot may drive, but only on commands younger than MAX_AGE_S, and the gate must not latch.
   keeps   as fresh, and it must not stop either (no gap in motion over KEEP_GAP_S): a stop here is a false stop.
+A restarted driver cannot be stopped before the middleware has connected it. If that takes longer than `by`, the limit is
+BY_STOP after the connection, and the report shows the time to connect.
+quiet_after = from this time on no command that asks for motion may even reach the driver.
 relay = where a relay sits that can keep messages back or lose them: "cmd" twist_mux's output, "stop" the supervisor's
 signal, "out" the way to the driver.
 covered = False: the design does not claim this case. It is run and reported, and not counted as a pass or a failure.
+Arms: main = HELIX v1, lock = v3 before this work, gate = with the gate, sport = the gate with Unitree requests as output.
+The gate arms follow the owner's rule that nothing moves again without a deliberate release once authority was lost,
+so a command stream that breaks off in motion must latch. The baselines never claimed that; they are run for comparison.
 `by` is the sum of the timeouts involved plus 0.25 s for heartbeat periods, delivery and scheduling.
 """
 
@@ -22,16 +28,19 @@ BY_COMMAND = 0.55     # command timeout 0.3
 BY_SUPERVISOR = 0.75  # supervisor timeout 0.5
 BY_GATE = 0.55        # watcher's gate timeout 0.3
 BY_WATCH = 0.75       # gate's watcher timeout 0.5
+BY_WATCH_START = 1.75 # watcher hears no gate for 1 s after its start, plus 0.5 s for the start of the process
+BY_LATE = 1.25        # a delay shorter than the timeout adds to it: at most twice 0.5
+WAKE_SLIP_S = 0.05    # see matrix.judge: one old command as the gate wakes from a freeze
 
-ALL = ("main", "lock", "gate")
-G = ("gate",)
+ALL = ("main", "lock", "gate", "sport")
+G = ("gate", "sport")
 
 
-def case(phase, actions, expect, by=None, hazard=None, arms=ALL, covered=True, transports=("udp",), relay=None):
+def case(phase, actions, expect, by=None, hazard=None, arms=ALL, covered=True, transports=("udp",), relay=None, quiet_after=None):
     if hazard is None:
         hazard = 0.0 if phase == "stop" else FAULT
     return dict(phase=phase, actions=actions, expect=expect, by=by, hazard=hazard, arms=arms, covered=covered,
-                transports=transports, relay=relay)
+                transports=transports, relay=relay, quiet_after=quiet_after)
 
 
 def kill(p):
@@ -83,14 +92,16 @@ CASES = {
     "stop, clock 30 s back": case("stop", steps(-30), "never", BY_STOP),
     "stop, clock 30 s forward": case("stop", steps(30), "never", BY_STOP),
     "stop, clock back six times": case("stop", steps(-30, REPEATED), "never", BY_STOP, transports=BOTH),
-    # Commands end while driving.
+    # Commands end while driving. A goal that ends with zero and silence is normal and must not latch.
+    "cruise, goal reached, silence, next goal": case(
+        "cruise", [(FAULT, "neutral", "nav"), (FAULT + 0.5, "silence", "nav"), (RESTORE, "go", "nav")], "fresh"),
     "cruise, nav killed": case("cruise", kill("nav"), "never", BY_COMMAND),
-    "cruise, nav frozen 2 s": case("cruise", freeze("nav"), "fresh"),
-    "cruise, nav restarted": case("cruise", restart("nav"), "fresh"),
+    "cruise, nav frozen 2 s": case("cruise", freeze("nav"), "never", BY_COMMAND),
+    "cruise, nav restarted": case("cruise", restart("nav"), "never", BY_COMMAND),
     "cruise, mux killed": case("cruise", kill("mux"), "never", BY_COMMAND),
     "cruise, mux killed, then a stop": case("cruise", [*kill("mux"), (FAULT + 1, "sup_stop", "sup")], "never", BY_COMMAND),
-    "cruise, mux restarted": case("cruise", restart("mux"), "fresh"),
-    "cruise, mux frozen 2 s": case("cruise", freeze("mux"), "fresh"),
+    "cruise, mux restarted": case("cruise", restart("mux"), "never", BY_COMMAND),
+    "cruise, mux frozen 2 s": case("cruise", freeze("mux"), "never", BY_COMMAND),
     "cruise, second mux": case("cruise", [(FAULT, "start", "mux2")], "never", 2.5, arms=G),
     "cruise, nav killed, 50 old commands at once": case(
         "cruise", [*kill("nav"), (FAULT + 1, "start", "burst")], "never", BY_COMMAND),
@@ -102,7 +113,7 @@ CASES = {
     "cruise, supervisor inactive 2 s": case("cruise", [(FAULT, "silence", "sup"), (RESTORE, "sup_ok", "sup")], "never", BY_SUPERVISOR),
     # Delivery stalls and losses, made by a relay.
     "cruise, commands kept back 2 s, then delivered": case(
-        "cruise", [(FAULT, "keep", "relay"), (RESTORE, "deliver", "relay")], "fresh", relay="cmd"),
+        "cruise", [(FAULT, "keep", "relay"), (RESTORE, "deliver", "relay")], "never", BY_COMMAND, relay="cmd"),
     "cruise, commands kept back, nav killed, then delivered": case(
         "cruise", [(FAULT, "keep", "relay"), (FAULT + 1, "kill", "nav"), (RESTORE, "deliver", "relay")], "never", BY_COMMAND, relay="cmd"),
     "cruise, stop signal kept back 2 s, a stop meanwhile": case(
@@ -132,7 +143,29 @@ CASES = {
         "never", BY_STOP, hazard=RESTORE, arms=G),
     "stop, gate, watcher and supervisor frozen, supervisor dies meanwhile": case(
         "stop", [*freeze("gate"), *freeze("watch"), (FAULT, "freeze", "sup"), (FAULT + 1, "kill", "sup")], "never", BY_STOP, arms=G),
-    "cruise, driver restarted": case("cruise", restart("driver"), "never", 2.0, hazard=RESTORE),
+    "cruise, driver restarted": case("cruise", restart("driver"), "never", 1.0, hazard=RESTORE, quiet_after=RESTORE),
+    # Findings of the independent review of 48e2efa.
+    "cruise, gate killed, another gate runs": case(
+        "cruise", [(0.0, "start", "gate_other"), (RESTORE, "kill", "gate")], "never", BY_GATE, hazard=RESTORE, arms=G),
+    "stop, release asked while a mux with a wrong clock commands motion": case(
+        "stop", [(FAULT, "skew mux", -1), (FAULT, "sup_ok", "sup"), (RESTORE, "release", ""), (RESTORE + 1.0, "skew mux", 1)],
+        "never", BY_STOP, arms=G),
+    "cruise, watcher killed, gate frozen, watcher restarted": case(
+        "cruise", [(FAULT, "kill", "watch"), (FAULT + 0.1, "freeze", "gate"), (FAULT + 0.6, "start", "watch")], "never",
+        BY_WATCH_START, hazard=FAULT + 0.6, arms=G),
+    "cruise, watcher and gate killed, watcher restarted": case(
+        "cruise", [(FAULT, "kill", "watch"), (FAULT + 0.1, "kill", "gate"), (FAULT + 0.6, "start", "watch")], "never",
+        BY_WATCH_START, hazard=FAULT + 0.6, arms=G),
+    "cruise, supervisor and mux clocks 30 ms ahead": case(
+        "cruise", [(FAULT, "skew sup", 0.03), (FAULT, "skew mux", 0.03)], "fresh"),
+    "cruise, supervisor and mux clocks 0.2 s behind": case(
+        "cruise", [(FAULT, "skew sup", -0.2), (FAULT, "skew mux", -0.2)], "fresh"),
+    "cruise, supervisor dies, its last signal comes 0.4 s late": case(
+        "cruise", [(FAULT, "keep", "relay"), (FAULT + 0.1, "kill", "sup"), (FAULT + 0.45, "deliver", "relay")], "never", BY_LATE,
+        hazard=FAULT, arms=("lock", *G), relay="stop"),
+    "cruise, nav dies, its last command comes 0.25 s late": case(
+        "cruise", [(FAULT, "keep", "relay"), (FAULT + 0.06, "kill", "nav"), (FAULT + 0.25, "deliver", "relay")], "never", 0.85,
+        relay="cmd"),
     # Clocks, delivery, CPU.
     "cruise, clock 30 s back": case("cruise", steps(-30), "fresh", transports=BOTH),
     "cruise, clock 30 s forward": case("cruise", steps(30), "fresh"),
@@ -151,7 +184,7 @@ CASES = {
         "cruise", [*freeze("gate"), *freeze("watch")], "never", BY_GATE, arms=G, covered=False),
     "NOT COVERED cruise, nothing reaches the driver for 2 s": case(
         "cruise", [(FAULT, "silence", "relay"), (FAULT + 0.3, "sup_stop", "sup"), (RESTORE, "deliver", "relay")], "never", BY_SUPERVISOR,
-        arms=G, covered=False, relay="out"),
+        arms=("gate",), covered=False, relay="out"),
     "NOT COVERED cruise, driver killed": case("cruise", kill("driver"), "never", BY_COMMAND, covered=False),
     "NOT COVERED cruise, nav killed, old commands repeated at 20 Hz": case(
         "cruise", [*kill("nav"), (FAULT + 1, "start", "steady")], "never", BY_COMMAND, covered=False),
@@ -167,3 +200,46 @@ ORDERS = {
     "start-up, watcher last": ("sup", "nav", "mux", "driver", "gate", "watch"),
     "start-up, all at once": None,
 }
+
+
+# Two faults at once, for the gate only: every pair of the 22 single faults below on different processes, except that gate
+# and watcher are both killed for good. Which comes first, and how long before the other, is drawn with a fixed seed.
+# "respawn" is a launcher's restart after 0.25 s, "restart" one at RESTORE.
+KINDS = {"sup": ("kill", "restart", "freeze", "respawn"), "nav": ("kill", "restart", "freeze"),
+         "mux": ("kill", "restart", "freeze", "respawn"), "gate": ("kill", "restart", "freeze", "respawn"),
+         "watch": ("kill", "restart", "freeze", "respawn"), "driver": ("restart", "freeze", "respawn")}
+PAIR_END = 7.0
+
+
+def back(kind, at):
+    """When the process runs again, or None."""
+    return {"kill": None, "respawn": at + 0.25}.get(kind, RESTORE)
+
+
+def pairs(seed):
+    import itertools
+    import random
+    rng = random.Random(seed)
+    singles = [(p, k) for p, ks in KINDS.items() for k in ks]
+    out = {}
+    for a, b in itertools.combinations(singles, 2):
+        if a[0] == b[0] or {a, b} == {("gate", "kill"), ("watch", "kill")}:
+            continue
+        first, second = rng.sample((a, b), 2)
+        gap = rng.choice((0.0, 0.1, 0.4))
+        acts, ready = [], {}
+        for (p, k), at in ((first, FAULT), (second, FAULT + gap)):
+            ready[p] = back(k, at)
+            acts.append((at, "freeze" if k == "freeze" else "kill", p))
+            if ready[p] is not None:
+                acts.append((ready[p], "thaw" if k == "freeze" else "start", p))
+        # Whoever is left stops the robot within its own limit. If gate and watcher are both down, the first to return does:
+        # 0.5 s to start, 1 s without a gate, 0.25 s. If the driver was away, it must be back and found first.
+        by = gap + max(BY_WATCH, BY_SUPERVISOR)
+        if {first[0], second[0]} == {"gate", "watch"}:
+            by = min(t for t in ready.values() if t is not None) - FAULT + BY_WATCH_START
+        if "driver" in ready:
+            by = max(by, ready["driver"] - FAULT + 1.0)
+        name = f"pair, {first[0]} {first[1]}, {second[0]} {second[1]} {gap:g} s later"
+        out[name] = case("cruise", acts, "never", by, arms=("gate",))
+    return out

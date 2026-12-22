@@ -11,7 +11,8 @@ from collections import defaultdict
 
 from cases import CASES, END, ORDERS
 
-ARMS = ("main", "lock", "gate")
+ARMS = ("main", "lock", "gate", "sport")
+GATES = ("gate", "sport")
 
 
 def load(path):
@@ -35,8 +36,54 @@ def cell(rows, driver, never):
     return out
 
 
+def details(arm, names, by):
+    print(f"\n## `{arm}`\n\nTime from the fault or the stop request to the last motion, `hold` driver, seconds.\n")
+    print("| Case | allowed | median | worst | oldest command acted on | release brought motion back | slips |\n|---|---|---|---|---|---|---|")
+    worst = []
+    for n in names:
+        spec = CASES.get(n)
+        got = [r for r in by[n, arm] if "hold" in r]
+        if not spec or not got:
+            continue
+        t = sorted(r["hold"]["stop_s"] for r in got)
+        never = spec["expect"] == "never"
+        if never and spec["covered"]:
+            worst += [(x, n) for x in t]
+        rec = [r["recovery"]["ok"] for r in got if "recovery" in r]
+        print(f"| {n} | {spec['by'] if never else '-'} | {t[len(t) // 2] if never else '-'} | {t[-1] if never else '-'} | "
+              f"{max(r['hold']['max_age_s'] for r in got):.2f} | {f'{sum(rec)}/{len(rec)}' if rec else '-'} | {sum(r['hold']['slips'] for r in got)} |")
+    worst.sort(reverse=True)
+    if worst:
+        seen = dict((n, x) for x, n in reversed(worst))
+        print(f"\nSlowest of {len(worst)} covered runs: " + "; ".join(f"{x:.3f} s ({n})" for n, x in sorted(seen.items(), key=lambda i: -i[1])[:6]) + ".")
+    print("\nLatches in cases where driving was allowed (false stops).\n\n| Case | runs | latched | causes |\n|---|---|---|---|")
+    for n in names:
+        if n in ORDERS or CASES[n]["expect"] == "never" or not by[n, arm]:
+            continue
+        got = [[g[2] for g in r["gate"] if g[1] == "latched"] for r in by[n, arm] if "gate" in r]
+        print(f"| {n} | {len(got)} | {sum(map(bool, got))} | {'; '.join(sorted({c for g in got for c in g})) or '-'} |")
+
+
+def pair_report(rows):
+    ran = [r for r in rows if "hold" in r]
+    print(f"Two faults at once, `gate`: {sum(r['ok'] for r in rows)} of {len(rows)} runs met the criterion, {len({r['case'] for r in rows})} different "
+          f"pairs, orders and gaps. Slips: {sum(r['hold']['slips'] for r in ran)}.\n")
+    t = sorted(((r["hold"]["stop_s"], r["case"], r["rmw"]) for r in ran), reverse=True)
+    print("Time from the first fault to the last motion, `hold` driver, seconds.\n\n| | runs | median | worst |\n|---|---|---|---|")
+    both = [x for x in t if "gate " in x[1] and "watch " in x[1]]
+    away = [x for x in t if "driver " in x[1]]
+    rest = [x for x in t if x not in both and x not in away]
+    for name, g in (("gate and watcher both down", both), ("driver away", away), ("all other pairs", rest)):
+        if g:
+            print(f"| {name} | {len(g)} | {g[len(g) // 2][0]} | {g[0][0]} ({g[0][1]}, {g[0][2]}) |")
+
+
 def main():
     head, rows = load(sys.argv[1])
+    if rows and all(r["case"].startswith("pair, ") for r in rows):
+        print(f"{len(rows)} runs, commit {head['commit']}.\n")
+        pair_report(rows)
+        return failures(rows, lambda r: True)
     by = defaultdict(list)
     for r in rows:
         by[r["case"], r["arm"]].append(r)
@@ -45,31 +92,12 @@ def main():
     print(f"Worst run of each cell: time from the stop request or the fault until the robot stands still, and motion after that. "
           f"Runs end {END} s after steady driving, so 'never' means until then.\n")
     print("| Case | " + " | ".join(f"{a}, {d}" for a in ARMS for d in ("hold", "deadman")) + " |")
-    print("|---" * 7 + "|")
+    print("|---" * (1 + 2 * len(ARMS)) + "|")
     for n in names:
         print(f"| {n} | " + " | ".join(cell(by[n, a], d, n in ORDERS or CASES[n]["expect"] == "never") for a in ARMS for d in ("hold", "deadman")) + " |")
 
-    print("\nTime from the hazard to the last motion before standing still, `gate` arm, `hold` driver, seconds.\n")
-    print("| Case | allowed | median | worst | oldest command acted on | release brought motion back |\n|---|---|---|---|---|---|")
-    for n in names:
-        spec = CASES.get(n)
-        got = [r for r in by[n, "gate"] if "hold" in r]
-        if not spec or not got:
-            continue
-        t = sorted(r["hold"]["stop_s"] for r in got)
-        never = spec["expect"] == "never"
-        rec = [r["recovery"]["ok"] for r in got if "recovery" in r]
-        print(f"| {n} | {spec['by'] if never else '-'} | {t[len(t) // 2] if never else '-'} | {t[-1] if never else '-'} | "
-              f"{max(r['hold']['max_age_s'] for r in got):.2f} | {f'{sum(rec)}/{len(rec)}' if rec else '-'} |")
-
-    print("\nStops of the `gate` arm in cases where driving was allowed (false stops, unless the case explains them).\n")
-    print("| Case | runs | latched | causes |\n|---|---|---|---|")
-    for n in names:
-        if n in ORDERS or CASES[n]["expect"] == "never" or not by[n, "gate"]:
-            continue
-        got = [[g[2] for g in r["gate"] if g[1] == "latched"] for r in by[n, "gate"] if "gate" in r]
-        print(f"| {n} | {len(got)} | {sum(map(bool, got))} | {'; '.join(sorted({c for g in got for c in g})) or '-'} |")
-
+    for arm in GATES:
+        details(arm, names, by)
     print("\nCost without a fault.\n\n| Arm | middleware | runs | driving, s | latched | longest stop in motion, s | "
           "latency p50 / p99 / max, ms | CPU gate / watcher / mux, % of a core |\n|---" + "|---" * 7 + "|")
     for a in ARMS:
@@ -83,11 +111,19 @@ def main():
             print(f"| {a} | {key[0]}, {key[1]} | {len(got)} | {len(got) * head['length_s']:.0f} | {sum(any(g[1] == 'latched' for g in r['gate']) for r in got)} | "
                   f"{max(r['hold']['longest_still_s'] for r in got)} | {p50[len(p50) // 2]} / {q[1]} / {q[2]} | {cpu[0]} / {cpu[1]} / {cpu[2]} |")
 
-    errors = sum(len(r["setup_errors"]) for r in rows)
-    print(f"\nSet-ups that never reached steady driving and were repeated: {errors}. Runs that never started: "
+    failures(rows, lambda r: r["arm"] in GATES and CASES.get(r["case"], {"covered": True})["covered"])
+
+
+def failures(rows, counted):
+    late = sorted(r["driver_connected_after_s"] for r in rows if "driver_connected_after_s" in r)
+    if late:
+        print(f"\nA restarted driver heard its first message after {late[len(late) // 2]} s (median), {late[-1]} s (worst of {len(late)}). "
+              "Until then nothing can stop it, or a robot that keeps its last command.")
+    print(f"\nSet-ups that never reached steady driving and were repeated: {sum(len(r['setup_errors']) for r in rows)}. Runs that never started: "
           f"{sum('hold' not in r for r in rows)}.")
-    bad = [r for r in rows if r["arm"] == "gate" and not r["ok"] and CASES.get(r["case"], {"covered": True})["covered"]]
-    print(f"\nFailed runs of the `gate` arm in covered cases: {len(bad)}.\n")
+    mine = [r for r in rows if counted(r)]
+    bad = [r for r in mine if not r["ok"]]
+    print(f"\nGate runs in covered cases: {len(mine)}, failed: {len(bad)}.\n")
     for r in bad if len(bad) < 40 or "--failures" in sys.argv else bad[:40]:
         print("- " + json.dumps({k: v for k, v in r.items() if k not in ("ok", "repeat")}))
 
