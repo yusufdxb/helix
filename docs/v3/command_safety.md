@@ -179,6 +179,6 @@ stored as properties in the XML file.
 
 [results/command_safety.csv](results/command_safety.csv) has 30 runs per test and middleware (software, one desktop, shared with other jobs), built
 with `tests/graph/results_csv.py`. Its five failures: one run collided with another user's ROS domain, and four are the Fast DDS
-limit above; `fastdds_final_two` repeats those two tests as they are now. Those runs predate the freeze fix. `final_cyclone` and `final_fastdds`
-are the code with it: 33 runs of each freeze test and 3 of every other test, no failures. `unmodified_v3_cyclone` is one run of the same tests on commit
+limit above; `fastdds_final_two` repeats those two tests as they are now. `at_7f4ef38_*` is an intermediate version. `final_*` is
+the current code: 3 runs of every test and at least 30 of the freeze, latch-file and stop-effect tests on each middleware. `unmodified_v3_cyclone` is one run of the same tests on commit
 73ca4ce. Tests of interfaces that did not exist there fail for that reason alone.
