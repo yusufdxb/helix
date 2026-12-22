@@ -72,6 +72,40 @@ jobs:
             RMW_IMPLEMENTATION=$rmw python3 -m pytest -q -rs tests/graph/test_healer_graph.py
           done
 
+  gate:
+    name: Stop enforcement (helix_gate), gtest and process faults
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    container:
+      image: ros:humble-ros-base
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y python3-colcon-common-extensions ros-humble-ament-cmake-gtest ros-humble-rmw-cyclonedds-cpp ros-humble-rosidl-generator-dds-idl ros-humble-twist-mux git gcc python3-pytest
+      - name: Unitree request message (for the StopMove output)
+        run: |
+          git clone --depth 1 https://github.com/unitreerobotics/unitree_ros2.git /tmp/unitree_ros2
+          mkdir -p src/third_party
+          cp -r /tmp/unitree_ros2/cyclonedds_ws/src/unitree/unitree_api src/third_party/
+      - name: Build
+        run: |
+          . /opt/ros/humble/setup.sh
+          colcon build --packages-up-to helix_gate helix_healer helix_demo --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Test
+        run: |
+          . /opt/ros/humble/setup.sh
+          colcon test --packages-select helix_gate
+          colcon test-result --verbose
+      - name: Graph tests (real processes, SIGKILL and SIGSTOP, real twist_mux and healer)
+        run: |
+          . /opt/ros/humble/setup.sh
+          . install/setup.sh
+          for rmw in rmw_cyclonedds_cpp rmw_fastrtps_cpp; do
+            RMW_IMPLEMENTATION=$rmw python3 -m pytest -q -rs tests/graph/test_gate_graph.py
+          done
+
   lint:
     name: Lint and test eval (ruff, pytest)
     runs-on: ubuntu-22.04
