@@ -213,3 +213,37 @@ def test_a_queued_sample_does_not_clear_silence(graph):
     assert state() == [2]
     m.feeding = True
     graph.until(lambda: state() == [0], 15, "the clear on fresh samples")
+
+
+def test_short_stalls_with_a_source_on_another_clock_raise_nothing(graph, wall_clock):
+    """The robot's clock is 5 s off, as on a computer without NTP. Before: each 0.2 s stall made the monitor
+    ignore the samples for 1 s and report the feed as dead."""
+    wall_clock.step(5)
+    m = Mon(graph, env=wall_clock.env)
+    m.ready()
+    n = len(m.faults)
+    for _ in range(5):
+        os.kill(m.proc.pid, signal.SIGSTOP)
+        graph.spin(0.2)
+        os.kill(m.proc.pid, signal.SIGCONT)
+        graph.spin(1.3)
+    assert [f for _, f in m.faults[n:] if f[0] == "RATE" and f[2] == 2] == []
+    m.feeding = False
+    graph.until(m.rate_raised, 10, "the real loss")
+
+
+def test_a_monitor_that_keeps_freezing_says_so(graph):
+    m = Mon(graph)
+    m.ready()
+    for _ in range(4):
+        os.kill(m.proc.pid, signal.SIGSTOP)
+        graph.spin(0.7)
+        os.kill(m.proc.pid, signal.SIGCONT)
+        graph.spin(0.5)
+
+    def state():
+        return [f[2] for _, f in m.faults if f[0] == "NOT_RUNNING"]
+
+    graph.until(state, 10, "the blind report")
+    graph.until(lambda: state()[-1] == 0, 10, "its clear")
+    assert not m.rate_raised()

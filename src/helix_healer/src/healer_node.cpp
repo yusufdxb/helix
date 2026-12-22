@@ -17,9 +17,7 @@
 #include <lifecycle_msgs/srv/get_state.hpp>
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rcl_interfaces/msg/parameter_event.hpp>
-#include <rclcpp/generic_subscription.hpp>
 #include <rclcpp/rclcpp.hpp>
-#include <rclcpp/typesupport_helpers.hpp>
 #include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 
@@ -142,38 +140,10 @@ bool twist_moves(const rclcpp::SerializedMessage& m) {
   return std::any_of(v, v + 6, [](double x) { return x != 0.0; });
 }
 
-// A generic subscription that also hands over the message info, which rclcpp's own drops.
-class InfoSubscription : public rclcpp::GenericSubscription {
- public:
-  using Callback = std::function<void(const rclcpp::SerializedMessage&, const rclcpp::MessageInfo&)>;
-  static SharedPtr create(rclcpp::Node& n, const std::string& topic, const std::string& type, const rclcpp::QoS& qos, Callback cb) {
-    auto lib = rclcpp::get_typesupport_library(type, "rosidl_typesupport_cpp");
-    auto s = std::shared_ptr<InfoSubscription>(new InfoSubscription(n, std::move(lib), topic, type, qos, std::move(cb)));
-    n.get_node_topics_interface()->add_subscription(s, nullptr);
-    return s;
-  }
-  void handle_serialized_message(const std::shared_ptr<rclcpp::SerializedMessage>& m, const rclcpp::MessageInfo& i) override {
-    cb_(*m, i);
-  }
-  void handle_message(std::shared_ptr<void>& m, const rclcpp::MessageInfo& i) override {
-    cb_(*std::static_pointer_cast<rclcpp::SerializedMessage>(m), i);
-  }
-
- private:
-  InfoSubscription(rclcpp::Node& n, std::shared_ptr<rcpputils::SharedLibrary> lib, const std::string& topic,
-                   const std::string& type, const rclcpp::QoS& qos, Callback cb)
-      : GenericSubscription(n.get_node_base_interface().get(), std::move(lib), topic, type, qos,
-                            [](std::shared_ptr<rclcpp::SerializedMessage>) {}, rclcpp::SubscriptionOptions()),
-        cb_(std::move(cb)) {}
-  Callback cb_;
-};
-
 using ParamMap = std::map<std::string, rcl_interfaces::msg::ParameterValue>;
 constexpr double kStopHz = 10.0;    // /helix/stop heartbeat; a consumer should time out at 0.5 s
 constexpr double kBeatLateS = 0.5;
 constexpr double kStopEffectS = 0.5; // a stop must have silenced or zeroed every command topic by then
-constexpr double kDrainS = 1.0;     // after a freeze, how long a message must prove that it is not from the queue
-constexpr double kFreshS = 0.2;     // ...by a source stamp this close to the wall clock
 constexpr double kResettleS = 2.0;  // a healer frozen for longer than this rediscovers the graph
 constexpr double kConflictS = 30.0;  // two endpoints of allowed owners for longer than a dead one lingers in DDS
 constexpr double kLkgHoldS = 5.0;  // health required past a snapshot before it becomes last-known-good
@@ -502,8 +472,9 @@ class Healer : public rclcpp::Node {
   // Seconds since the healer started, without the time it was not running itself. Steady clock:
   // wall-clock steps and /clock do not reach it.
   double now() const {
-    return clock_.now(std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count());
+    return clock_.now(raw());
   }
+  double raw() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
 
   static std::vector<std::string> resolve_exe(std::vector<std::string> a) {
     if (!a.empty() && a[0].size() > 1 && a[0][0] == '@') {
@@ -535,6 +506,7 @@ class Healer : public rclcpp::Node {
     // The stop goes first and a failed publish does not end the process: the next beat tries again,
     // and until one succeeds watch_beat() reports it from another thread and the consumer times out.
     std::lock_guard lk(mode_mu_);
+    if (const auto why = mode_->refresh(); !why.empty()) RCLCPP_ERROR(get_logger(), "SAFE_STOP: %s", why.c_str());
     try {
       if (stop_pub_) {
         std_msgs::msg::Bool b;
@@ -644,31 +616,16 @@ class Healer : public rclcpp::Node {
   void note_resume() {
     const double t = now();
     std::lock_guard lk(resume_mu_);
-    const double gap = clock_.paused() - paused_seen_;
-    if (gap <= 0) return;
-    paused_seen_ += gap;
-    frozen_for_ = frozen_for_ + gap;
+    if (clock_.freezes() == freezes_seen_) return;
+    freezes_seen_ = clock_.freezes();
     resume_t_ = t;
-    resume_raw_ = std::chrono::steady_clock::now();
-    if (gap >= kBeatLateS) mode_->lost();
-  }
-
-  // False for a message that may have waited in the queue while this process was frozen. The wall clock
-  // is used only here, for a second after a freeze: a step makes it reject messages, never accept one.
-  bool fresh(const rclcpp::MessageInfo& info) {
-    {
-      std::lock_guard lk(resume_mu_);
-      if (std::chrono::steady_clock::now() - resume_raw_ > std::chrono::duration<double>(kDrainS)) return true;
-    }
-    const auto src = std::chrono::nanoseconds(info.get_rmw_message_info().source_timestamp);
-    const auto age = std::chrono::system_clock::now().time_since_epoch() - src;
-    return src.count() > 0 && std::abs(std::chrono::duration<double>(age).count()) < kFreshS;
+    mode_->lost();
   }
 
   // ---------- observation ----------
-  void on_msg(const std::string& topic, const rclcpp::MessageInfo& info) {
+  void on_msg(const std::string& topic) {
     note_resume();
-    if (!fresh(info)) return;
+    if (clock_.settling(raw())) return;  // it may have waited in the queue during a freeze
     auto& ts = topics_[topic];
     const double t = now();
     if (auto pr = producers_.find(topic); pr != producers_.end()) {
@@ -847,9 +804,9 @@ class Healer : public rclcpp::Node {
       auto ts = topics_.find(topic);
       if (ts != topics_.end() && !ts->second.sub && !types.empty()) {
         const std::string tp = topic;
-        ts->second.sub = InfoSubscription::create(
-            *this, topic, types.front(), rclcpp::QoS(10).best_effort().durability_volatile(),
-            [this, tp](const rclcpp::SerializedMessage&, const rclcpp::MessageInfo& i) { on_msg(tp, i); });
+        ts->second.sub = create_generic_subscription(
+            topic, types.front(), rclcpp::QoS(10).best_effort().durability_volatile(),
+            [this, tp](std::shared_ptr<rclcpp::SerializedMessage>) { on_msg(tp); });
       }
       const auto pubs = get_publishers_info_by_topic(topic);
       const auto subs = get_subscriptions_info_by_topic(topic);
@@ -880,12 +837,15 @@ class Healer : public rclcpp::Node {
   void check_stop_effect() {
     if (!stop_pub_) return;
     const double t = now();
+    const bool latched = mode_->stopped();
     const bool on = mode_->stop_asserted() || rival_stop_;
     for (auto& [topic, o] : owners_) {
       if (!on) {
+        if (o.stop_since >= 0) o.heard = false;  // what counts is what was heard since this release
         o.stop_since = -1;
         continue;
       }
+      if (latched && !o.latched) o.latched = true, o.stop_since = t, o.effect = Effect::Waiting;
       if (o.stop_since < 0) o.stop_since = t, o.effect = Effect::Waiting;
       const bool moving = o.last_motion > o.stop_since + kStopEffectS && t - o.last_motion < 1.0;
       if (moving && o.effect != Effect::Ignored) {
@@ -894,7 +854,13 @@ class Healer : public rclcpp::Node {
         RCLCPP_ERROR(get_logger(), "STOP NOT EFFECTIVE: %s still carries motion while stop is asserted", topic.c_str());
       } else if (!moving && o.effect != Effect::Quiet && o.sub && t - o.stop_since > 1.0 + kStopEffectS) {
         o.effect = Effect::Quiet;
-        if (mode_->stopped() || o.warned) emit_simple("helix_healer", "stop_effective", "no motion command on " + topic);
+        if (!latched && !o.warned) {
+        } else if (o.heard || o.warned) {
+          emit_simple("helix_healer", "stop_effective", "heard " + topic + " before the stop and no motion on it since");
+        } else {
+          emit_simple("helix_healer", "stop_unproven", "never heard " + topic + " before the stop, so its silence proves nothing");
+          RCLCPP_ERROR(get_logger(), "nothing was heard on %s before the stop: its silence proves nothing", topic.c_str());
+        }
       }
       o.warned = o.effect == Effect::Ignored;
     }
@@ -916,11 +882,13 @@ class Healer : public rclcpp::Node {
       if (stop_pub_ && !st.sub && !pubs.empty()) {
         const std::string type = pubs.front().topic_type();
         if (type == "geometry_msgs/msg/Twist") {
-          st.sub = InfoSubscription::create(*this, c.topic, type, rclcpp::QoS(10).best_effort(),
-                                            [this, &st](const rclcpp::SerializedMessage& m, const rclcpp::MessageInfo& i) {
-                                              note_resume();
-                                              if (fresh(i) && twist_moves(m)) st.last_motion = now();
-                                            });  // map nodes keep their address
+          st.sub = create_generic_subscription(
+              c.topic, type, rclcpp::QoS(10).best_effort(), [this, &st](std::shared_ptr<rclcpp::SerializedMessage> m) {
+                note_resume();
+                if (clock_.settling(raw())) return;
+                if (st.stop_since < 0) st.heard = true;
+                if (twist_moves(*m)) st.last_motion = now();  // map nodes keep their address
+              });
         } else if (!st.unreadable) {
           st.unreadable = true;
           RCLCPP_ERROR(get_logger(), "%s is a %s: HELIX cannot check that a stop takes effect there", c.topic.c_str(), type.c_str());
@@ -1015,7 +983,9 @@ class Healer : public rclcpp::Node {
     last_tick_ = std::chrono::steady_clock::now();
     note_resume();
     const double t = now();
-    if (const double frozen = frozen_for_.exchange(0.0); frozen >= kBeatLateS) {
+    if (const int n = clock_.freezes(); n != freezes_told_) {
+      freezes_told_ = n;
+      const double frozen = clock_.last_freeze_s();
       if (ticked_) {
         char b[96];
         snprintf(b, sizeof b, "healer did not run for %.2f s; that time is not held against any node", frozen);
@@ -1145,6 +1115,7 @@ class Healer : public rclcpp::Node {
       st.message = msg;
       a.status.push_back(st);
     };
+    if (stop_pub_ && !mode_->persistent()) add("latch", Status::WARN, "stop_latch_file is empty: a restart of this node releases a stop");
     add("mode", mode_->stopped() ? Status::ERROR : mode_->starting() ? Status::WARN : Status::OK, mode_->text());
     for (const auto& [topic, st] : owners_)
       add("command " + topic, st.problem.empty() && !st.warned ? Status::OK : Status::ERROR,
@@ -1976,20 +1947,20 @@ class Healer : public rclcpp::Node {
     std::string problem;
     double many_since = 0;
     rclcpp::GenericSubscription::SharedPtr sub;
-    bool unreadable = false, warned = false;
+    bool unreadable = false, warned = false, latched = false;
+    bool heard = false;  // a message came through while the stop was not asserted
     double last_motion = -1e18, stop_since = -1;
     Effect effect = Effect::Waiting;
   };
   std::map<std::string, Owner> owners_;  // executor thread only
   mutable hh::PauseClock clock_{0.5};    // gap set from tick_hz in the constructor
-  std::mutex resume_mu_;                 // guards the next four; note_resume() runs on repair threads too
-  std::chrono::steady_clock::time_point resume_raw_{};
-  std::atomic<double> frozen_for_{0};    // since the last tick
+  std::mutex resume_mu_;                 // note_resume() runs on repair threads too
+  int freezes_seen_ = 0;                 // guarded by resume_mu_
+  int freezes_told_ = 0;                 // executor thread only
   std::atomic<std::chrono::steady_clock::time_point> last_tick_{std::chrono::steady_clock::now()};
   std::atomic<std::chrono::steady_clock::time_point> last_beat_{std::chrono::steady_clock::now()};  // last published stop
   bool beat_stalled_ = false;  // wake thread only
   std::jthread wake_;
-  double paused_seen_ = 0;
   std::atomic<double> resume_t_{-1e18};
   double wall_offset_ = 0;  // wall minus steady clock at the last tick
   bool ticked_ = false;

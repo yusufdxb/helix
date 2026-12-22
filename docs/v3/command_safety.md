@@ -45,9 +45,13 @@ HELIX has no consumer of its own. By configuration:
 
 - **External mux** (`config/twist_mux.spec`, `config/twist_mux.yaml`): `/helix/stop` is a `twist_mux` lock with a 0.5 s
   timeout and the highest priority. A locked mux publishes *nothing*, not zero, so **the base must stop by itself when `/cmd_vel` goes
-  silent**. HELIX watches the declared command topic and reports `stop_effective`, or `STOP NOT EFFECTIVE` if a nonzero `Twist` still
-  passes 0.5 s after the stop. That checks the command, not the motion of the robot.
-  No launch file in this repository starts a mux. One that does must load this lock.
+  silent**. HELIX listens to the declared command topic after a stop and reports one of three things:
+  - `stop_ignored` (`STOP NOT EFFECTIVE`): a nonzero `Twist` still arrives 0.5 s later;
+  - `stop_effective`: HELIX heard the topic before the stop and has heard no motion on it for 1.5 s. A subscriber that went deaf in between looks the same;
+  - `stop_unproven`: HELIX never heard the topic while motion was allowed, so its silence proves nothing.
+
+  All three are about the command, not about the motion of the robot. No launch file in this repository starts a mux. One that does must
+  load this lock.
 - **No mux**: whatever drives the robot must subscribe to `/helix/stop` with a timeout. If nothing subscribes, HELIX says so in
   `/diagnostics` and logs an error when it stops.
 - **GO2** (`go2_orin.spec`): observe-only. HELIX sends no stop at all, and stops remain the job of the robot's own safety chain.
@@ -57,7 +61,9 @@ HELIX has no consumer of its own. By configuration:
 
 Nothing clears a stop while the healer runs, so a late "clear" cannot cancel a newer fault. With `stop_latch_file` set (the launch
 file uses `~/.ros/helix_stop.latch`) it also survives a restart. To release: stop HELIX, fix the cause, delete the file,
-start HELIX. The bare node has no default file and warns about it. Give each healer on a machine its own file.
+start HELIX. The file is checked before every heartbeat, so a file written by another healer or by hand is a stop too, and all healers that
+use it must be stopped before it is deleted. The bare node has no default file; it warns in the log and in `/diagnostics`. Healers that
+guard the same robot must share one file; healers for different robots must not.
 
 ## Each process on the stop path, during a stop
 
@@ -90,9 +96,11 @@ finds everything healthy would release the mux.
 |---|---|
 | Healer killed or frozen | the heartbeat ends and the consumer times out; its child processes get SIGTERM |
 | Healer restarted | `STARTING` until the critical nodes are proven; a latched stop stays latched |
-| Healer frozen for over 0.5 s, then resumed | back to `STARTING` with stop asserted from the first heartbeat, until every output has sent a fresh message; the lost time is not held against any node, and after 2 s or more outputs get the startup grace again |
+| Healer frozen for 0.5 s or more, then resumed | back to `STARTING` with stop asserted from the first heartbeat, until every output has sent a message at least 1 s after the resume; the lost time is not held against any node, and after 2 s or more outputs get the startup grace again |
 | Monitor frozen, then resumed | a raised fault needs its full clear time again; a pending stop is judged on new evidence only, or `UNVERIFIED` |
 | Two healers | both assert stop while they see each other |
+| Two healers share a latch file and one stops, then dies | the other finds the file before its next heartbeat and latches the same stop. With separate files, or none, it does not: that stop is lost |
+| Latch file or its directory can no longer be checked | `SAFE_STOP stop_latch_file` |
 | Publishing `/helix/stop` fails or blocks | the consumer times out; another thread reports `heartbeat_stalled` to stderr and the event log |
 | Backup fails to start | `SAFE_STOP` |
 | Critical node starved by a node nobody will repair | `SAFE_STOP` after `window_s` |
@@ -104,9 +112,15 @@ finds everything healthy would release the mux.
 
 ## Queued messages
 
-A process that was frozen finds old messages in its queues. HELIX notices the freeze before it handles them, and for 1 s accepts only
-messages whose source stamp is within 0.2 s of the wall clock (`tests/graph/test_freeze_graph.py`, `test_monitor_graph.py`). A
-publisher on another machine whose clock is off by more than that is ignored for that second.
+A process that was frozen finds old messages in its queues, and cannot tell how old they are. After a freeze of 0.5 s or more, the healer and
+the monitor drop all input for 1 s and their own time stands still meanwhile, so nothing is judged on what is missing. The healer asserts
+stop until every output has sent something after that. The senders' stamps are not used: they come from the robot's clock, which need
+not agree with this one.
+
+- After a stall of less than 0.5 s input is kept, so a message can be that much older than it looks.
+- A freeze delays detection by up to 1 s more. If freezes keep coming, the healer stays in `STARTING` and the monitor reports `NOT_RUNNING`
+  once it has seen nothing for 3 s.
+- One second is assumed to be enough to empty the queues of a running process. That is not proven for an overloaded machine.
 
 `twist_mux` has no such check: it stamps queued messages when it handles them. If it was frozen while HELIX died, an old "no stop" can
 open it for up to its 0.5 s timeout after it resumes.

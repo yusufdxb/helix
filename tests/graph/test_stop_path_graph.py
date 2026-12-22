@@ -10,7 +10,8 @@ import sys
 import time
 
 import pytest
-from conftest import HERE, Shim
+from conftest import HERE, Shim, exe
+from geometry_msgs.msg import Twist
 from test_healer_graph import CYCLONE, FAST, Mux, demo, pid_of, settle, texts, watch_modes
 
 
@@ -77,6 +78,63 @@ def test_known_gap_the_last_command_before_a_stop_is_motion(graph):
     in the base driver turns that into a stop. HELIX has no process there."""
     m = stopped_mux(graph, "")
     assert m.vel[-1][1] != 0
+
+
+def second_healer(g, latch):
+    """Same job as the first, already running next to it. It keeps no events, so only the first is killed."""
+    return g.run([exe("helix_healer", "helix_healer_node"), "--ros-args", "-r", "__node:=helix_healer_2", "-p",
+                  f"spec:={g.tmp / 'test.spec'}", "-p", f"log_dir:={g.tmp}/logs2", "-p", f"stop_latch_file:={latch}"], "second")
+
+
+def test_a_stop_outlives_its_healer_when_another_shares_the_file(graph):
+    """Before: the second healer read the file only at startup. When it no longer saw the first one, it
+    returned to its own OK and the mux opened with the stop still in the file."""
+    latch = graph.tmp / "stop.latch"
+    m = Mux(graph, latch)
+    m.add_teleop()
+    other = second_healer(graph, latch)
+    graph.until(lambda: "another node publishes /helix/stop" in other.log.read_text(), 30, "the second healer")
+    graph.until(lambda: texts(m.modes).count("OK") >= 2, 40, "the second healer to be ready")
+    m.force_stop()
+    graph.until(lambda: m.vel[-1][0] < time.monotonic() - 1.0, 15, "silence")
+    m.healer.kill()
+    m.healer.wait()
+    n = len(m.vel)
+    graph.until(lambda: "only publisher of /helix/stop again" in other.log.read_text(), 60, "the first to leave the graph")
+    graph.spin(4)
+    assert len(m.vel) == n, "motion resumed although the stop is still latched"
+    assert latch.read_text() == "controller\n"
+    assert "a stop is latched in" in other.log.read_text()
+
+
+@pytest.mark.parametrize("how", ["file appears", "directory vanishes"])
+def test_a_running_healer_obeys_its_latch_file(graph, how):
+    """No other healer in sight: whoever wrote the file, at whatever moment, the next heartbeat is a stop."""
+    latch = graph.tmp / "latch" / "stop.latch"
+    m = Mux(graph, latch)
+    m.add_teleop()
+    t = time.monotonic()
+    if how == "file appears":
+        latch.write_text("someone\n")
+    else:
+        latch.parent.rmdir()
+    m.silent_after(t, 1.5, 3)
+
+
+def test_a_silent_command_topic_that_was_never_heard_proves_nothing(graph):
+    """The owner exists but has not sent anything since HELIX can hear it."""
+    graph.node.create_publisher(Twist, "/cmd_vel", 10)
+    graph.healer(FAST + "command /cmd_vel observer\n" + demo("ctl", "/x", tag=graph.tmp))
+    watch_modes(graph)
+    settle(graph)
+    while not graph.kinds("given_up"):  # a crash loop is a stop at once
+        try:
+            os.kill(pid_of(graph, "ctl"), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        graph.spin(0.3)
+    graph.until(lambda: graph.kinds("stop_unproven"), 20, "the report")
+    assert not graph.kinds("stop_effective")
 
 
 def gaps(times, start, end):
