@@ -59,6 +59,7 @@ public:
   // Exposed for tests so they don't need a live /diagnostics publisher.
   void process_sample_for_test(const std::string & metric_name, double value);
   std::size_t fault_count_for_test() const;
+  void note_alive_for_test() {note_alive();}
 
 private:
   struct MetricState

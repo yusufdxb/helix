@@ -137,8 +137,10 @@ class AnomalyDetector(LifecycleNode):
         Time in which no sample could be seen does not make an anomaly longer.
         """
         with self._data_lock:
-            self._settled_at = time.monotonic() + SETTLE_SEC
-            self._last_sample.clear()
+            now = time.monotonic()
+            self._settled_at = now + SETTLE_SEC
+            # Not cleared: the wait for a late first sample is a gap as well.
+            self._last_sample = dict.fromkeys(self._windows, now)
             for metric_name in self._anomaly_start:
                 self._anomaly_start[metric_name] += seconds
 

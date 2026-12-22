@@ -219,7 +219,7 @@ void AnomalyDetectorNode::note_alive()
       if (state.anomaly_start_time > 0.0) {
         state.anomaly_start_time += pause;
       }
-      state.last_sample_time = 0.0;
+      state.last_sample_time = now;  // the wait for a late first sample is a gap as well
     }
   }
   if (pause <= min_anomaly_duration_s_) {
