@@ -39,7 +39,8 @@ acts on it. HELIX also has no control over what the robot's driver does when
 
 `twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,
 which is the wall clock on a robot. After a step back, an input that had
-already timed out counts as live again. In software tests, an idle
+already timed out counts as live again. In software tests with emulated clock
+steps (not repeated with real ones), an idle
 `/teleop/cmd_vel` (priority 200) then masked both HELIX's stop and nav, and
 `/cmd_vel` was completely silent. This lasts for the size of the step minus the
 time the joystick had been idle, plus the 0.5 s timeout.

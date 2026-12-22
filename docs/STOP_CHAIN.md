@@ -109,6 +109,11 @@ observer:
 - **The 0.52 s gap** seen once in testing came from a run with the same omission,
   which produces gaps of up to 0.51 s when put back. That is the likely cause. It
   is not proven, because that run kept no log.
+- **One virtual machine run was discarded** and is not in the results. In its last
+  condition (CycloneDDS, back, plain timers) the observer froze too, so the
+  observer was changed and everything was run again. The discarded run had one
+  FastDDS port rebuild, with steps forward, and no gap over 0.12 s in the
+  conditions it completed.
 - The real steps were made in a virtual machine, not on a robot or a Jetson.
 
 ## CPU load

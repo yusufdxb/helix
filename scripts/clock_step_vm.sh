@@ -13,6 +13,7 @@ set -euo pipefail
 out="$(realpath -m "${1:?usage: clock_step_vm.sh OUTPUT.json [repeats]}")"
 repeats="${2:-3}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+case "$repo" in /tmp/*|/run/*|/dev/*) echo "move the checkout: the VM mounts over ${repo%/*}" >&2; exit 1;; esac
 kernel="${KERNEL:-/boot/vmlinuz-$(uname -r)}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
