@@ -15,7 +15,7 @@ Parameters:
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import create_elapsed_timer
+from helix_core.timebase import create_elapsed_timer, stop_timer
 from nav_msgs.msg import Odometry
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -120,8 +120,7 @@ class TopicRateMonitor(LifecycleNode):
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.stop()
         if self._timer is not None:
-            self._timer.cancel()
-            self.destroy_timer(self._timer)
+            stop_timer(self, self._timer)
             self._timer = None
         self.get_logger().info("TopicRateMonitor deactivated.")
         return TransitionCallbackReturn.SUCCESS

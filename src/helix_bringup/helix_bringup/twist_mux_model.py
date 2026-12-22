@@ -22,10 +22,9 @@ following the same semantics that the upstream twist_mux package documents:
      most recently published message (last-writer-wins within a priority
      class). This mirrors upstream twist_mux behavior at the time of
      writing (see twist_mux::TwistMux::onTwistReceived).
-  5. If no input is live, no twist is emitted. The real twist_mux node
-     publishes zero in that case, which we model by returning the
-     ``zero_twist`` sentinel from ``arbitrate_with_zero_on_idle`` if the
-     caller asks for that explicit behavior.
+  5. If no input is live, no twist is emitted. The real node only publishes
+     when an input message arrives, so it falls silent; it does not send
+     zero. Stopping then is up to the consumer's own command timeout.
 
 Locks are intentionally NOT modeled here. The HELIX twist_mux config
 declares a single dummy lock with priority 0 and timeout 0 to satisfy
@@ -84,9 +83,7 @@ class ArbitrationResult:
     """What the mux decided at a given instant.
 
     ``winner`` is the input name, or None if every input is stale.
-    ``twist`` is the emitted twist (None if no input is live and the
-    caller used ``arbitrate``; ZERO if the caller used
-    ``arbitrate_with_zero_on_idle``).
+    ``twist`` is the emitted twist, or None if no input is live.
     ``live_inputs`` is the set of names that were live at decision time.
     """
     winner: Optional[str]
@@ -141,8 +138,6 @@ class PriorityMux:
         """Return the current winner, or None if every input is stale.
 
         The "no live input" branch returns ``winner=None, twist=None``.
-        If the caller wants the real twist_mux behavior of publishing zero
-        on idle, see ``arbitrate_with_zero_on_idle``.
         """
         now = self._clock()
         live = self._live_inputs(now)
@@ -154,19 +149,6 @@ class PriorityMux:
             twist=winner.last_twist,
             live_inputs=tuple(s.spec.name for s in live),
         )
-
-    def arbitrate_with_zero_on_idle(self) -> ArbitrationResult:
-        """Same as ``arbitrate`` but emits ZERO twist when no input is live.
-
-        This mirrors the upstream twist_mux behavior: when all topics go
-        stale simultaneously, twist_mux publishes a zero twist rather
-        than going silent. HELIX relies on this for the "robot holds when
-        recovery and operator both fall silent" safety invariant.
-        """
-        result = self.arbitrate()
-        if result.winner is None:
-            return ArbitrationResult(winner=None, twist=ZERO, live_inputs=())
-        return result
 
     def _live_inputs(self, now: float) -> list[_InputState]:
         out: list[_InputState] = []

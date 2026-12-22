@@ -5,13 +5,21 @@ reports CRASH for a node it has already seen alive on /helix/heartbeat.
 """
 import pytest
 from helix_core.heartbeat import DEFAULT_PERIOD_SEC, HEARTBEAT_TOPIC, Heartbeat
-from rclpy.clock import ClockType
+
+from helix_core import heartbeat
 
 
 class FakeTimer:
-    def __init__(self, period, callback):
+    """Stands in for SteadyTimer; registers itself with the fake node."""
+
+    def __init__(self, node, period, callback):
+        self.node = node
         self.period = period
         self.callback = callback
+        node.timers.append(self)
+
+    def cancel(self):
+        self.node.destroyed.append(self)
 
 
 class FakePublisher:
@@ -39,18 +47,10 @@ class FakeNode:
         self.publisher = FakePublisher()
         return self.publisher
 
-    def create_timer(self, period, callback, clock=None):
-        assert clock is not None and clock.clock_type == ClockType.STEADY_TIME
-        timer = FakeTimer(period, callback)
-        self.timers.append(timer)
-        return timer
-
-    def destroy_timer(self, timer):
-        self.destroyed.append(timer)
-
 
 @pytest.fixture
-def node():
+def node(monkeypatch):
+    monkeypatch.setattr(heartbeat, "SteadyTimer", FakeTimer)
     return FakeNode()
 
 

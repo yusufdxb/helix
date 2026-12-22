@@ -1,93 +1,94 @@
-"""Run every HELIX node with a timer in one process and step its wall clock.
+"""Processes for test_clock_step_timers.py, one role per process.
 
-Started by test_clock_step_timers.py under LD_PRELOAD=clock_step_shim.so.
-Prints one JSON object: phase -> timer -> number of times it fired, plus the
-zero-velocity commands RECOVER published while holding a stop.
+    clock_step_scenario.py node <name>      spin one HELIX node, as its main() does
+    clock_step_scenario.py observe <start> <end> <publisher> <time>
+        record when messages arrive (monotonic time) and print them as JSON;
+        publisher "fault" sends one LiDAR fault at <time>, "teleop" sends
+        joystick commands until <time>
+
+The nodes run under clock_step_shim.so, the observer does not. Each node has
+its own process because a node that shares an executor is woken by the others'
+messages, which hides a stalled wait.
 """
-import ctypes
 import json
-import os
 import sys
 import time
-from collections import Counter
+from collections import defaultdict
 
 import rclpy
 from geometry_msgs.msg import Twist
-from helix_adapter.json_state_parser import JsonStateParser
-from helix_adapter.pose_drift_monitor import PoseDriftMonitor
-from helix_adapter.topic_rate_monitor import TopicRateMonitor
-from helix_core.heartbeat_monitor import HeartbeatMonitor
-from helix_core.liveliness_beacon import LivelinessBeacon
-from helix_diagnosis.diagnosis_node import DiagnosisNode
-from helix_recovery.recovery_node import RecoveryNode
-from rclpy.executors import SingleThreadedExecutor
-from rclpy.node import Node
 from rclpy.parameter import Parameter
+from std_msgs.msg import Float64MultiArray, String
 
-from helix_msgs.msg import RecoveryHint
+from helix_msgs.msg import FaultEvent, RecoveryHint
 
-PHASE_SEC = 2.5
-HOUR = 3600
-
-fired = Counter()
-_create_timer = Node.create_timer
+STOP = RecoveryHint(suggested_action="STOP_AND_HOLD", rule_matched="R1")
 
 
-def _counting_create_timer(self, period, callback, *args, **kwargs):
-    key = f"{self.get_name()}:{callback.__name__}"
+def _node_class(name):
+    from helix_adapter.json_state_parser import JsonStateParser
+    from helix_adapter.pose_drift_monitor import PoseDriftMonitor
+    from helix_adapter.topic_rate_monitor import TopicRateMonitor
+    from helix_diagnosis.context_buffer import ContextBuffer
+    from helix_diagnosis.diagnosis_node import DiagnosisNode
+    from helix_recovery.recovery_node import RecoveryNode
+    return {c.__name__: c for c in (
+        JsonStateParser, PoseDriftMonitor, TopicRateMonitor, ContextBuffer,
+        DiagnosisNode, RecoveryNode)}[name]
 
-    def counted():
-        fired[key] += 1
-        callback()
 
-    return _create_timer(self, period, counted, *args, **kwargs)
+def run_node(name, *ros_args):
+    rclpy.init(args=["--ros-args", *ros_args])
+    node = _node_class(name)()
+    if name == "RecoveryNode":
+        node.set_parameters([Parameter("enabled", value=True)])
+    node.trigger_configure()
+    node.trigger_activate()
+    if name == "RecoveryNode":
+        node._on_hint(STOP)  # hold from the start; no message wakes the node later
+    rclpy.spin(node)
 
 
-def main() -> None:
-    step_wall_clock = ctypes.CDLL(None).clock_step_set
-    Node.create_timer = _counting_create_timer
+def observe(start, end, publisher, when):
     rclpy.init()
-    nodes = [cls() for cls in (
-        TopicRateMonitor, PoseDriftMonitor, JsonStateParser,
-        HeartbeatMonitor, DiagnosisNode, RecoveryNode)]
-    recovery = nodes[-1]
-    recovery.set_parameters([Parameter("enabled", value=True)])
-    executor = SingleThreadedExecutor()
-    for node in nodes:
-        node.trigger_configure()
-        node.trigger_activate()
-        executor.add_node(node)
-    beacon = LivelinessBeacon(recovery)
-    beacon.start()
+    node = rclpy.create_node("clock_step_observer")
+    seen = defaultdict(list)
 
-    observer = rclpy.create_node("clock_step_observer")
-    observer.create_subscription(
-        Twist, "/helix/cmd_vel", lambda _msg: fired.update(["zero_twist"]), 10)
-    executor.add_node(observer)
-    recovery._on_hint(RecoveryHint(suggested_action="STOP_AND_HOLD", rule_matched="R1"))
+    def record(key):
+        now = time.monotonic()
+        if start <= now <= end:
+            seen[key].append(now)
 
-    def spin(seconds):
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            executor.spin_once(timeout_sec=0.02)
-
-    spin(1.0)  # discovery
-    result = {}
-    for phase, offset in (
-            ("steady", 0), ("back", -HOUR), ("forward", HOUR), ("back_again", -2 * HOUR)):
-        wall, mono = time.time(), time.monotonic()
-        previous = result.get("offset", 0)
-        step_wall_clock(offset)
-        moved = (time.time() - wall) - (time.monotonic() - mono)
-        assert abs(moved - (offset - previous)) < 0.5, "wall clock did not step"
-        result["offset"] = offset
-        fired.clear()
-        spin(PHASE_SEC)
-        result[phase] = dict(fired)
-    print(json.dumps(result))
-    sys.stdout.flush()
-    os._exit(0)  # skip DDS teardown under a stepped clock
+    node.create_subscription(String, "/helix/heartbeat", lambda m: record(f"beat {m.data}"), 100)
+    node.create_subscription(
+        Float64MultiArray, "/helix/metrics",
+        lambda m: record(f"metric {m.layout.dim[0].label}"), 100)
+    node.create_subscription(Twist, "/helix/cmd_vel", lambda _: record("zero"), 100)
+    node.create_subscription(
+        Twist, "/cmd_vel", lambda m: record("mux zero" if m.linear.x == 0.0 else "mux other"), 100)
+    node.create_subscription(
+        RecoveryHint, "/helix/recovery_hints", lambda m: record(m.suggested_action), 10)
+    node.create_subscription(
+        FaultEvent, "/helix/faults", lambda m: record(f"fault {m.node_name}"), 10)
+    faults = node.create_publisher(FaultEvent, "/helix/faults", 10)
+    teleop = node.create_publisher(Twist, "/teleop/cmd_vel", 10)
+    while time.monotonic() < end:
+        rclpy.spin_once(node, timeout_sec=0.02)
+        now = time.monotonic()
+        if publisher == "teleop" and now < when:
+            command = Twist()
+            command.linear.x = 0.4
+            teleop.publish(command)
+        if publisher == "fault" and now >= when:
+            faults.publish(FaultEvent(
+                node_name="injected", fault_type="ANOMALY", severity=2,
+                context_keys=["metric_name"], context_values=["rate_hz/utlidar_cloud"]))
+            publisher = None
+    print(json.dumps(seen))
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1] == "node":
+        run_node(*sys.argv[2:])
+    else:
+        observe(float(sys.argv[2]), float(sys.argv[3]), sys.argv[4], float(sys.argv[5]))

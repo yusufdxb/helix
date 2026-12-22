@@ -16,7 +16,7 @@ Parameters:
 """
 import rclpy
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import create_elapsed_timer
+from helix_core.timebase import create_elapsed_timer, stop_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray, String
 
@@ -97,8 +97,7 @@ class JsonStateParser(LifecycleNode):
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.stop()
         if self._timer is not None:
-            self._timer.cancel()
-            self.destroy_timer(self._timer)
+            stop_timer(self, self._timer)
             self._timer = None
         self.get_logger().info("JsonStateParser deactivated.")
         return TransitionCallbackReturn.SUCCESS

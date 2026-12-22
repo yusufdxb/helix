@@ -3,18 +3,22 @@ RecoveryNode lifecycle node.
 
 The only node in HELIX that publishes actuation commands.
 All safety checks live here: enable flag, per-fault cooldown, action allowlist.
-twist_mux fail-safe handles the case where this node crashes (input times out).
+If this node dies, twist_mux drops its input and passes on nav's commands again.
+
+While a stop is held, a thread of this node publishes the zero velocity. It
+depends on neither the executor nor /clock, both of which can stall.
 """
+import time
 from dataclasses import dataclass
 from typing import Dict, Optional
 
 import rclpy
 from geometry_msgs.msg import Twist
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import ElapsedClock, create_elapsed_timer
+from helix_core.timebase import SteadyThread
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
-from helix_msgs.msg import RecoveryAction, RecoveryHint
+from helix_msgs.msg import FaultEvent, RecoveryAction, RecoveryHint
 
 ACTION_STOP = 'STOP_AND_HOLD'
 ACTION_RESUME = 'RESUME'
@@ -26,6 +30,47 @@ ALLOWED_ACTIONS = {ACTION_STOP, ACTION_RESUME, ACTION_LOG_ONLY}
 PUBLISHING_ACTIONS = {ACTION_STOP, ACTION_RESUME}
 
 PUBLISH_HZ: float = 20.0
+MUX_FAULT_REPEAT_SEC: float = 5.0
+ZERO_TOLERANCE: float = 1e-4
+
+
+def is_zero(twist: Twist) -> bool:
+    return all(abs(v) <= ZERO_TOLERANCE for v in (
+        twist.linear.x, twist.linear.y, twist.linear.z,
+        twist.angular.x, twist.angular.y, twist.angular.z))
+
+
+class MuxWatch:
+    """Decides whether a held stop reaches the mux output. No ROS; times are passed in."""
+
+    def __init__(self, timeout_sec: float):
+        self._timeout = timeout_sec
+        self._last_zero: Optional[float] = None
+        self._last_other: Optional[float] = None
+        self._last_report: Optional[float] = None
+
+    def on_output(self, zero: bool, now: float) -> None:
+        if zero:
+            self._last_zero = now
+        else:
+            self._last_other = now
+
+    def check(self, hold_since: Optional[float], now: float) -> Optional[str]:
+        """Return a fault description when one is due, else None."""
+        if hold_since is None:
+            self._last_report = None
+            return None
+        seen = max(hold_since, self._last_zero or 0.0)
+        missing = now - seen
+        if missing <= self._timeout:
+            self._last_report = None
+            return None
+        if self._last_report is not None and now - self._last_report < MUX_FAULT_REPEAT_SEC:
+            return None
+        self._last_report = now
+        overridden = self._last_other is not None and now - self._last_other <= self._timeout
+        state = 'carries non-zero commands' if overridden else 'is silent'
+        return f'no zero velocity for {missing:.1f}s while holding; the output {state}'
 
 
 @dataclass
@@ -74,16 +119,23 @@ class RecoveryNode(LifecycleNode):
         self.declare_parameter('enabled', False)
         self.declare_parameter('cooldown_seconds', 5.0)
         self.declare_parameter('allowed_actions', sorted(ALLOWED_ACTIONS))
+        # Output of the velocity mux. While holding, a fault is raised if no
+        # zero appears there within the timeout. Empty: no mux, no check.
+        self.declare_parameter('mux_output_topic', '')
+        self.declare_parameter('mux_output_timeout_seconds', 0.5)
 
-        self._elapsed = ElapsedClock(self)
         self._envelope: Optional[SafetyEnvelope] = None
         self._sub = None
         self._pub_cmd = None
         self._pub_audit = None
-        self._publish_timer = None
+        self._pub_fault = None
+        self._mux_sub = None
+        self._mux_watch: Optional[MuxWatch] = None
+        self._stop_thread: Optional[SteadyThread] = None
 
         # Recovery state
         self._current_action: Optional[str] = None     # ACTION_STOP when holding; None when idle
+        self._hold_since: Optional[float] = None       # monotonic; None when idle
         self._last_fault_type: Optional[str] = None
 
     def on_configure(self, state: State) -> TransitionCallbackReturn:
@@ -103,43 +155,69 @@ class RecoveryNode(LifecycleNode):
         )
         self._pub_cmd = self.create_lifecycle_publisher(Twist, '/helix/cmd_vel', 10)
         self._pub_audit = self.create_lifecycle_publisher(RecoveryAction, '/helix/recovery_actions', 10)
+        self._pub_fault = self.create_publisher(FaultEvent, '/helix/faults', 10)
         return TransitionCallbackReturn.SUCCESS
 
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.start()
         self._sub = self.create_subscription(RecoveryHint, '/helix/recovery_hints', self._on_hint, 10)
-        # Publish-timer is idle until _current_action set to STOP.
-        self._publish_timer = create_elapsed_timer(self, 1.0 / PUBLISH_HZ, self._on_publish_tick)
-        return super().on_activate(state)
+        topic = self.get_parameter('mux_output_topic').value
+        if topic:
+            self._mux_watch = MuxWatch(self.get_parameter('mux_output_timeout_seconds').value)
+            self._mux_sub = self.create_subscription(Twist, topic, self._on_mux_output, 10)
+        if self.get_clock().ros_time_is_active:
+            self.get_logger().warn(
+                'use_sim_time is set. RECOVER still runs on real time, but DIAGNOSE and '
+                'the metric publishers follow /clock: without it no fault is detected and '
+                'no hold is released. Do not set use_sim_time on a robot.')
+        result = super().on_activate(state)   # activates the publishers first
+        # Idle until _current_action is set to STOP.
+        self._stop_thread = SteadyThread(
+            1.0 / PUBLISH_HZ, self._on_publish_tick, on_error=self._on_publish_error)
+        return result
 
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.stop()
         if self._sub is not None:
             self.destroy_subscription(self._sub)
             self._sub = None
-        if self._publish_timer is not None:
-            self._publish_timer.cancel()
-            self._publish_timer = None
+        self._end_stop_thread()
+        if self._mux_sub is not None:
+            self.destroy_subscription(self._mux_sub)
+            self._mux_sub = self._mux_watch = None
         # Drop any in-progress hold so a later re-activate cannot resurrect a
         # stale STOP with no live fault behind it.
-        self._current_action = None
+        self._current_action = self._hold_since = None
         return super().on_deactivate(state)
 
     def on_cleanup(self, state: State) -> TransitionCallbackReturn:
         """Destroy publishers created in on_configure; return to unconfigured."""
+        self._end_stop_thread()   # still running if shut down while active
         if self._pub_cmd is not None:
             self.destroy_publisher(self._pub_cmd)
             self._pub_cmd = None
         if self._pub_audit is not None:
             self.destroy_publisher(self._pub_audit)
             self._pub_audit = None
+        if self._pub_fault is not None:
+            self.destroy_publisher(self._pub_fault)
+            self._pub_fault = None
         self._envelope = None
-        self._current_action = None
+        self._current_action = self._hold_since = None
         return TransitionCallbackReturn.SUCCESS
 
     def on_shutdown(self, state: State) -> TransitionCallbackReturn:
         """Release resources on shutdown from any lifecycle state."""
         return self.on_cleanup(state)
+
+    def destroy_node(self):
+        self._end_stop_thread()
+        return super().destroy_node()
+
+    def _end_stop_thread(self) -> None:
+        if self._stop_thread is not None:
+            self._stop_thread.stop()
+            self._stop_thread = None
 
     def _stamp(self) -> float:
         """ROS time for the audit message; not for measuring durations."""
@@ -151,19 +229,48 @@ class RecoveryNode(LifecycleNode):
         # R4 -> CRASH). R2 emits RESUME, which the envelope exempts from
         # cooldown, so its key is never consulted.
         fault_type = _rule_to_fault_type(msg.rule_matched)
-        result = self._envelope.evaluate(msg.suggested_action, fault_type, self._elapsed.now())
+        result = self._envelope.evaluate(msg.suggested_action, fault_type, time.monotonic())
         self._audit(msg, result)
         if not result.publish:
             return
         if msg.suggested_action == ACTION_STOP:
+            if self._hold_since is None:
+                self._hold_since = time.monotonic()
             self._current_action = ACTION_STOP
         elif msg.suggested_action == ACTION_RESUME:
-            self._current_action = None
+            self._current_action = self._hold_since = None
 
     def _on_publish_tick(self) -> None:
+        """Runs on the stop thread, not in the executor."""
         if self._current_action == ACTION_STOP:
             t = Twist()   # zero velocity
             self._pub_cmd.publish(t)
+        if self._mux_watch is not None:
+            problem = self._mux_watch.check(self._hold_since, time.monotonic())
+            if problem is not None:
+                self._report_mux_fault(problem)
+
+    def _on_publish_error(self, exc: Exception) -> None:
+        if self.context.ok():
+            self.get_logger().error(f'stop thread: {exc!r}', throttle_duration_sec=1.0)
+
+    def _on_mux_output(self, msg: Twist) -> None:
+        if self._mux_watch is not None:
+            self._mux_watch.on_output(is_zero(msg), time.monotonic())
+
+    def _report_mux_fault(self, problem: str) -> None:
+        topic = self.get_parameter('mux_output_topic').value
+        msg = FaultEvent()
+        msg.node_name = self.get_name()
+        # NETWORK, not ANOMALY: DIAGNOSE must not extend or start a hold on this.
+        msg.fault_type = 'NETWORK'
+        msg.severity = 2
+        msg.detail = f'{topic}: {problem}'
+        msg.timestamp = time.time()
+        msg.context_keys = ['violation_type', 'topic']
+        msg.context_values = ['stop_not_delivered', topic]
+        self._pub_fault.publish(msg)
+        self.get_logger().error(f'The stop is not reaching the robot. {msg.detail}')
 
     def _audit(self, hint: RecoveryHint, result: EnvelopeResult) -> None:
         msg = RecoveryAction()

@@ -14,7 +14,7 @@ from typing import Optional
 
 import rclpy
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import ElapsedClock, create_elapsed_timer
+from helix_core.timebase import ElapsedClock, create_elapsed_timer, stop_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_diagnosis.rules import STATE_IDLE, STATE_STOP_AND_HOLD, HintShape, evaluate
@@ -102,7 +102,7 @@ class DiagnosisNode(LifecycleNode):
             self.destroy_subscription(self._sub)
             self._sub = None
         if self._tick_timer is not None:
-            self._tick_timer.cancel()
+            stop_timer(self, self._tick_timer)
             self._tick_timer = None
         return super().on_deactivate(state)
 

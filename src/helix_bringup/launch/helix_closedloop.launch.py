@@ -39,7 +39,7 @@ from launch.actions import (
 )
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import LifecycleNode, Node
 from launch_ros.event_handlers import OnStateTransition
 from launch_ros.events.lifecycle import ChangeState
@@ -150,6 +150,17 @@ def generate_launch_description() -> LaunchDescription:
             "Isaac Sim go2_ros2_bridge subscriber."
         ),
     )
+    recovery_mux_output_arg = DeclareLaunchArgument(
+        "recovery_mux_output_topic",
+        default_value=PythonExpression([
+            "'", LaunchConfiguration("cmd_vel_out"), "' if '",
+            LaunchConfiguration("enable_twist_mux"), "'.lower() in ('true', '1') else ''"]),
+        description=(
+            "Topic on which recovery checks that a held stop comes out of the "
+            "mux; it raises a fault if not. Defaults to cmd_vel_out when "
+            "twist_mux is started here, otherwise empty (off)."
+        ),
+    )
     twist_mux_config_arg = DeclareLaunchArgument(
         "twist_mux_config",
         default_value=twist_mux_config,
@@ -197,6 +208,7 @@ def generate_launch_description() -> LaunchDescription:
         parameters=[{
             "enabled": LaunchConfiguration("recovery_enabled"),
             "cooldown_seconds": LaunchConfiguration("recovery_cooldown_seconds"),
+            "mux_output_topic": LaunchConfiguration("recovery_mux_output_topic"),
         }],
         output="screen",
     )
@@ -242,6 +254,7 @@ def generate_launch_description() -> LaunchDescription:
         llm_enabled_arg,
         enable_twist_mux_arg,
         cmd_vel_out_arg,
+        recovery_mux_output_arg,
         twist_mux_config_arg,
         sense_include,
         adapter_include,

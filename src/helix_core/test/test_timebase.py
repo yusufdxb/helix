@@ -1,10 +1,16 @@
 """Tests for the duration clock and timers, including a real /clock."""
+import threading
 import time
 from types import SimpleNamespace
 
 import pytest
 import rclpy
-from helix_core.timebase import ElapsedClock, create_elapsed_timer, create_steady_timer
+from helix_core.timebase import (
+    ElapsedClock,
+    SteadyThread,
+    SteadyTimer,
+    create_elapsed_timer,
+)
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
 from rosgraph_msgs.msg import Clock as ClockMsg
@@ -58,7 +64,7 @@ def test_timers_follow_a_real_clock_topic_across_pause_and_loop():
     pub = source.create_publisher(ClockMsg, "/clock", 10)
     count = {"elapsed": 0, "steady": 0}
     create_elapsed_timer(node, 1.0, lambda: count.update(elapsed=count["elapsed"] + 1))
-    create_steady_timer(node, 0.05, lambda: count.update(steady=count["steady"] + 1))
+    steady = SteadyTimer(node, 0.05, lambda: count.update(steady=count["steady"] + 1))
     executor = SingleThreadedExecutor()
     executor.add_node(node)
 
@@ -93,6 +99,63 @@ def test_timers_follow_a_real_clock_topic_across_pause_and_loop():
 
         assert play(5000.0, 20) == pytest.approx(20, abs=2)  # the bag looped
     finally:
+        steady.cancel()
         executor.remove_node(node)
         node.destroy_node()
         source.destroy_node()
+
+
+def _wait_for(condition, timeout_sec=2.0):
+    deadline = time.monotonic() + timeout_sec
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    return condition()
+
+
+def test_steady_thread_survives_errors_and_stops():
+    ticks, errors = [], []
+
+    def tick():
+        ticks.append(time.monotonic())
+        if len(ticks) == 1:
+            raise RuntimeError("first tick")
+
+    thread = SteadyThread(0.01, tick, on_error=errors.append)
+    assert _wait_for(lambda: len(ticks) >= 5)
+    assert [str(e) for e in errors] == ["first tick"]
+    thread.stop()
+    count = len(ticks)
+    time.sleep(0.05)
+    assert len(ticks) == count
+
+
+def test_steady_thread_does_not_burst_after_an_overrun():
+    ticks = []
+
+    def tick():
+        ticks.append(time.monotonic())
+        if len(ticks) == 1:
+            time.sleep(0.3)
+
+    thread = SteadyThread(0.05, tick)
+    assert _wait_for(lambda: len(ticks) >= 5)
+    thread.stop()
+    assert ticks[4] - ticks[1] >= 0.1
+
+
+def test_steady_timer_runs_in_the_executor_and_ends_with_the_node():
+    node = rclpy.create_node("timebase_steady")
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
+    threads = []
+    cancelled = SteadyTimer(node, 0.01, lambda: threads.append("cancelled"))
+    cancelled.cancel()
+    timer = SteadyTimer(node, 0.02, lambda: threads.append(threading.current_thread()))
+    end = time.monotonic() + 0.5
+    while time.monotonic() < end:
+        executor.spin_once(timeout_sec=0.1)
+    assert set(threads) == {threading.current_thread()}
+    assert 12 <= len(threads) <= 26
+    executor.remove_node(node)
+    node.destroy_node()
+    assert _wait_for(lambda: not timer._thread._thread.is_alive())

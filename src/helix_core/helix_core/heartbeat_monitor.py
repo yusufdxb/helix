@@ -15,10 +15,9 @@ from typing import Dict, Set, Tuple
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
-from rclpy.timer import Timer
 from std_msgs.msg import String
 
-from helix_core.timebase import create_elapsed_timer
+from helix_core.timebase import create_elapsed_timer, stop_timer
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -54,8 +53,8 @@ class HeartbeatMonitor(LifecycleNode):
         self._fault_pub = None
         self._health_pub = None
         self._hb_sub = None
-        self._check_timer: Timer | None = None
-        self._health_timer: Timer | None = None
+        self._check_timer = None
+        self._health_timer = None
 
     # ── Lifecycle callbacks ──────────────────────────────────────────────────
 
@@ -93,9 +92,11 @@ class HeartbeatMonitor(LifecycleNode):
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
         """Stop timers."""
         if self._check_timer:
-            self._check_timer.cancel()
+            stop_timer(self, self._check_timer)
+            self._check_timer = None
         if self._health_timer:
-            self._health_timer.cancel()
+            stop_timer(self, self._health_timer)
+            self._health_timer = None
         self.get_logger().info("HeartbeatMonitor deactivated.")
         return TransitionCallbackReturn.SUCCESS
 

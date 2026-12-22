@@ -408,7 +408,7 @@ void AnomalyDetectorNode::emit_stale_fault(
 
 double AnomalyDetectorNode::system_time_now()
 {
-  const rclcpp::Time t = system_clock_.now();
+  const rclcpp::Time t = system_clock_.now();  // wall-ok: message timestamp
   return static_cast<double>(t.nanoseconds()) / 1e9;
 }
 

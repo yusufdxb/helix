@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 import pytest
+from ament_index_python.packages import get_package_prefix
 
 rclpy = pytest.importorskip("rclpy", reason="rclpy not available (ROS not sourced)")
 geometry_msgs = pytest.importorskip("geometry_msgs.msg", reason="geometry_msgs not available")
@@ -78,9 +79,11 @@ def twist_mux_proc(rclpy_module):
     # avoid colliding with whatever's running on the host's default
     # domain, run pytest with ROS_DOMAIN_ID=77 (or any unused value)
     # exported in the parent shell.
+    # Start the binary itself: terminating a `ros2 run` wrapper leaves the
+    # node running, and it would then answer the next test's messages.
     proc = subprocess.Popen(
         [
-            "ros2", "run", "twist_mux", "twist_mux",
+            os.path.join(get_package_prefix("twist_mux"), "lib", "twist_mux", "twist_mux"),
             "--ros-args",
             "--params-file", str(TWIST_MUX_YAML),
             "--remap", "cmd_vel_out:=/cmd_vel",
@@ -220,5 +223,26 @@ def test_real_twist_mux_dropout_falls_through_to_helix(twist_mux_proc):
             "after teleop dropout, /cmd_vel did not fall through to helix. "
             f"samples after dropout = {after_dropout}"
         )
+    finally:
+        node.destroy_node()
+
+
+def test_real_twist_mux_is_silent_when_every_input_is(twist_mux_proc):
+    """twist_mux publishes only on input. It must not be relied on to send zero."""
+    node = rclpy.create_node("twist_mux_silence_test")
+    try:
+        nav_pub = node.create_publisher(Twist, "/nav/cmd_vel", 10)
+        received: list[float] = []
+        node.create_subscription(Twist, "/cmd_vel", lambda m: received.append(m.linear.x), 10)
+
+        def nav_gets_through():
+            nav_pub.publish(_make_twist(0.3))
+            return bool(received)
+
+        assert _spin_until(node, nav_gets_through, timeout_sec=5.0)
+        _spin_for(node, 0.3)
+        received.clear()
+        _spin_for(node, 1.5)  # past the 0.5 s timeout
+        assert received == []
     finally:
         node.destroy_node()

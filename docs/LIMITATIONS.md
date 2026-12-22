@@ -30,13 +30,30 @@ Scope of the Trial 8 result: the Trial 8 (2026-04-23) GO2 graph had 0 downstream
 
 ## Wall-Clock Steps in twist_mux
 
-HELIX's own timing does not depend on the wall clock, but the `twist_mux`
-package it hands commands to (tested: 4.3.0, Humble) times out its inputs on the node
-clock. In a software test, a one-hour step back made an input that had already
-timed out count as fresh again: an idle `/teleop/cmd_vel` (priority 200) then
-masked HELIX's zero-velocity stop. Set the robot's clock before starting the
-stack and avoid stepping it while running (for example, let chrony slew), or
-restart `twist_mux` after a step.
+`twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,
+which is the wall clock on a robot. After a step back, an input that had
+already timed out counts as live again. In software tests, an idle
+`/teleop/cmd_vel` (priority 200) then masked both HELIX's stop and nav, and
+`/cmd_vel` was completely silent. This lasts for the size of the step minus the
+time the joystick had been idle, plus the 0.5 s timeout.
+
+HELIX cannot prevent this. RECOVER detects it and raises an error-level fault
+(`mux_output_topic`, see [ARCHITECTURE.md](../ARCHITECTURE.md)), but whether
+the robot stops then depends on the command timeout of its driver, which has
+not been verified. Set the clock before starting the stack and do not step it
+while running (for example, let chrony slew), or restart `twist_mux` afterwards.
+
+## Wall-Clock Steps and CycloneDDS
+
+With CycloneDDS, a step back stalls a node that is waiting until its next
+message arrives. HELIX's Python nodes wake themselves. The C++ anomaly
+detector does not: it wakes on every metric, but its heartbeat can pause if no
+metrics arrive, and the heartbeat monitor may then report it as crashed. That
+fault is logged only. CycloneDDS's own threads were not examined, and other
+nodes, including `twist_mux` and the robot's driver, have the same exposure.
+
+These results come from software tests that emulate the kernel's behaviour for
+one process. No clock was stepped on the robot.
 
 ## No End-to-End Field Deployment
 

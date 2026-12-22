@@ -24,7 +24,6 @@ from pathlib import Path
 
 import pytest
 from helix_bringup.twist_mux_model import (
-    ZERO,
     InputSpec,
     PriorityMux,
     Twist2D,
@@ -92,17 +91,13 @@ def test_mux_rejects_duplicate_input_names():
         PriorityMux(specs, clock=FakeClock())
 
 
-def test_idle_mux_has_no_winner_and_zero_on_idle_emits_zero():
+def test_idle_mux_has_no_winner_and_emits_nothing():
     clock = FakeClock()
     mux = _make_helix_mux(clock)
 
     # No publisher has spoken yet.
     assert mux.arbitrate().winner is None
     assert mux.arbitrate().twist is None
-
-    zero_result = mux.arbitrate_with_zero_on_idle()
-    assert zero_result.winner is None
-    assert zero_result.twist == ZERO
 
 
 # ---------------------------------------------------------------------------
@@ -194,8 +189,8 @@ def test_winner_switches_exactly_at_timeout_boundary():
     assert mux.arbitrate().winner == "helix_recovery"
 
 
-def test_all_inputs_stale_emits_zero_twist():
-    """Catastrophic dropout: every input went silent. Mux holds zero."""
+def test_all_inputs_stale_emits_nothing():
+    """Every input went silent. The mux falls silent too; it does not send zero."""
     clock = FakeClock()
     mux = _make_helix_mux(clock)
 
@@ -208,10 +203,6 @@ def test_all_inputs_stale_emits_zero_twist():
     plain = mux.arbitrate()
     assert plain.winner is None
     assert plain.twist is None
-
-    with_zero = mux.arbitrate_with_zero_on_idle()
-    assert with_zero.winner is None
-    assert with_zero.twist == ZERO
 
 
 def test_dropout_recovery_reclaims_priority():

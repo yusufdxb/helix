@@ -63,7 +63,7 @@ class FaultCounter(Node):
             "type": msg.fault_type,
             "node": msg.node_name,
             "detail": msg.detail[:100],
-            "time": time.time(),
+            "time": time.time(),  # wall-ok: sample label
         })
 
 

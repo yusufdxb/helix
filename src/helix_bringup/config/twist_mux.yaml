@@ -12,8 +12,12 @@
 #
 # Failsafe behavior: each input has a `timeout`. If no message arrives within
 # that window, twist_mux discards it from arbitration and falls through to
-# the next-highest live input. If every input is stale, twist_mux publishes
-# zero on `cmd_vel`.
+# the next-highest live input. twist_mux only publishes when an input message
+# arrives: if every input is silent, so is `cmd_vel`. It does not send zero, so
+# stopping the robot then depends on the consumer's own command timeout.
+#
+# The timeouts run on twist_mux's node clock, which is the wall clock on a
+# robot. See "Wall-Clock Steps in twist_mux" in docs/LIMITATIONS.md.
 #
 # HELIX safety note: /helix/cmd_vel sits BELOW /teleop/cmd_vel on purpose,
 # so an operator joystick can always preempt a recovery-tier hold. It sits
