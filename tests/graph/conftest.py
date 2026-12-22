@@ -70,8 +70,9 @@ def free_domain():
     for f in ("/proc/net/udp", "/proc/net/udp6"):
         for line in Path(f).read_text().splitlines()[1:]:
             used.add((int(line.split()[1].rsplit(":", 1)[1], 16) - 7400) // 250)
-    for _ in range(100):
-        d = 1 + next(_domains) % 100
+    # 215 to 232 lie above the ephemeral ports, and away from the low numbers people pick by hand.
+    for _ in range(18):
+        d = 215 + next(_domains) % 18
         if d in used:
             continue
         lock = open(f"{tempfile.gettempdir()}/helix_test_domain_{d}.lock", "w")
@@ -120,7 +121,7 @@ class Graph:
         log = open(self.tmp / f"{name}.{len(self.procs)}.log", "w")
         p = subprocess.Popen([str(a) for a in argv], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                              preexec_fn=die_with_pytest,
-                             env=dict(self.env, **(env or {})))
+                             env={k: v for k, v in {**self.env, **(env or {})}.items() if v is not None})
         p.log = Path(log.name)
         self.procs.append(p)
         return p
