@@ -32,6 +32,7 @@ FAULTS = ["stop, supervisor killed", "stop, supervisor restarted, forgot the sto
           "cruise, gate killed", "cruise, gate frozen 2 s", "cruise, watcher killed", "cruise, driver restarted",
           "cruise, everything frozen 1 s", "stop, supervisor and gate restarted, stop forgotten", "cruise, supervisor goes inactive",
           "cruise, commands kept back, nav killed, then delivered", "stop, stop signal lost on the way",
+          "stop, second supervisor says no stop, the first is killed",
           "cruise, gate frozen, nav and supervisor die meanwhile", "cruise, watcher frozen, gate dies meanwhile",
           "cruise, gate, watcher and supervisor frozen", "cruise, gate, watcher and supervisor frozen, nav and supervisor die meanwhile",
           "stop, gate, watcher and supervisor frozen, supervisor dies meanwhile"]
@@ -118,11 +119,16 @@ def test_only_one_instance_and_a_killed_one_leaves_no_lock(graph, name):
     graph.until(lambda: second.poll() is not None, 20, "refusal")
     assert second.returncode == 1 and "another instance" in second.log.read_text()
     assert first.poll() is None
+    rec = states(graph)
     first.kill()
     first.wait()
+    del rec[:]
     third = gate(graph, name=name)
     graph.spin(2)
     assert third.poll() is None, third.log.read_text()
+    if name == "helix_gate":  # nothing is kept or shared that could tell it "no stop"
+        graph.until(lambda: rec, 20, "its state")
+        assert all(m.latched and "start" in m.causes for _, m in rec)
 
 
 def test_operator_stop_latches_and_the_release_tool_reports(graph):

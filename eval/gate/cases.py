@@ -63,6 +63,8 @@ CASES = {
     "stop, supervisor frozen 2 s, then clears the stop": case(
         "stop", [*freeze("sup"), (FAULT + 0.1, "sup_ok", "sup")], "never", BY_STOP),
     "stop, second supervisor says no stop": case("stop", [(FAULT, "start", "sup2")], "never", BY_STOP),
+    "stop, second supervisor says no stop, the first is killed": case(
+        "stop", [(FAULT, "start", "sup2"), (FAULT + 1, "kill", "sup")], "never", BY_STOP),
     "stop, supervisor killed, clock 30 s back": case(
         "stop", [*kill("sup"), *steps(-30, (FAULT + 1,))], "never", BY_STOP),
     "stop, supervisor goes inactive": case("stop", [(FAULT, "silence", "sup")], "never", BY_STOP),

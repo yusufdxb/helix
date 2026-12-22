@@ -293,6 +293,12 @@ TEST(Gate, BadLimitsAreRefused) {
   }
 }
 
+TEST(Gate, SettleShorterThanAHeartbeatTimeoutIsRefused) {
+  Config c;
+  c.settle = c.supervisor_timeout - kMs;
+  EXPECT_THROW(c.validate(), std::invalid_argument);
+}
+
 TEST(Watch, FiresOncePerLossAndUntilTheGateIsBackAndLatched) {
   Ns now = 0;
   Watch w(now);

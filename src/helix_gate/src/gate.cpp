@@ -8,6 +8,8 @@ namespace helix_gate {
 void Config::validate() const {
   for (Ns t : {command_timeout, supervisor_timeout, watch_timeout, max_pause, settle, stream_span})
     if (t < 20 * kMs || t > 5000 * kMs) throw std::invalid_argument("gate: every time must be between 0.02 and 5 s");
+  // Otherwise one message, from before its sender died, could satisfy a release on its own.
+  if (settle < supervisor_timeout || settle < watch_timeout) throw std::invalid_argument("gate: settle is shorter than a heartbeat timeout");
   if (stream_count < 2) throw std::invalid_argument("gate: stream_count must be at least 2");
   if (stream_span >= command_timeout * (stream_count - 1))
     throw std::invalid_argument("gate: no stream could ever satisfy stream_span");
