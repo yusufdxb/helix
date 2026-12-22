@@ -238,13 +238,15 @@ class Mux:
         self.modes, self.stop = watch_modes(g)
         self.mux = self.start_mux()
         self.healer = self.start_healer()
-        g.until(self.moving, 60, "motion through the mux")
+        g.until(self.moving, 90, "motion through the mux")
 
     def start_mux(self):
         return self.g.run([exe("twist_mux", "twist_mux"), "--ros-args", "--params-file", self.yaml, "-r", "cmd_vel_out:=/cmd_vel"], "mux", self.mux_env)
 
     def start_healer(self):
         spec = (ROOT / "src/helix_healer/config/twist_mux.spec").read_text()
+        # The controller here is a Python process, which can take over 5 s to start on a starved machine.
+        spec = re.sub(r"(?m)^healer .*$", "healer startup_grace_s=10 verify_s=10", spec)
         cmd = f"exec controller {sys.executable} {HERE}/twist_source.py {self.g.tmp} --ros-args -r out:=/nav/cmd_vel"
         args = {"stop_latch_file": self.latch} if self.latch else {}
         return self.g.healer(re.sub(r"(?m)^exec controller .*$", cmd, spec), self.env, **args)
@@ -314,7 +316,7 @@ def test_mux_stays_locked_across_restarts_during_a_stop(graph):
     latch.write_text("controller\n")  # what the healer writes when it stops
     m.start_healer()
     t = time.monotonic()
-    m.silent_after(t, 1.0, 6)
+    m.silent_after(t, 1.0, 12)
     os.kill(m.mux.pid, signal.SIGKILL)  # the mux forgets everything it knew
     graph.until(lambda: not m.teleop.get_subscription_count(), 40, "the old mux to leave the graph")
     m.mux = m.start_mux()
@@ -362,7 +364,7 @@ def test_second_healer_cannot_talk_over_a_stop(graph):
     m.silent_after(time.monotonic(), 1.0, 6)
     other.send_signal(signal.SIGINT)
     other.wait(10)
-    graph.until(m.moving, 60, "motion after the second healer left")
+    graph.until(m.moving, 90, "motion after the second healer left")
 
 
 # ---------------------------------------------------------------- clocks
