@@ -1,6 +1,6 @@
 {
-  "timestamp": "2026-12-21T19:16:18-0500",
-  "rules_file": "/home/yusuf/Projects/wt/sprint-1221/helix-main/src/helix_bringup/config/log_rules.yaml",
+  "timestamp": "2026-04-02T18:36:32-0400",
+  "rules_file": "<repo>/src/helix_bringup/config/log_rules.yaml",
   "num_rules": 5,
   "accuracy": {
     "total_cases": 22,
@@ -225,8 +225,8 @@
   "throughput": {
     "total_messages": 10000,
     "matching_messages": 2017,
-    "elapsed_sec": 0.030381,
-    "messages_per_sec": 329153.9
+    "elapsed_sec": 0.01287,
+    "messages_per_sec": 777029.0
   },
   "dedup": {
     "dedup_window_sec": 5.0,
