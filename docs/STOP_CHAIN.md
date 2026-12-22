@@ -102,6 +102,11 @@ observer:
 
 - **The CycloneDDS stall is real.** A step back freezes an idle node until its
   next message. This is what the stop thread and the timer threads are for.
+- **These runs were too short to show a second CycloneDDS effect.** After a step back
+  of 3 s or more, processes can lose each other for about 6 s, starting about 1 to
+  7 s plus the size of the step after it, with or without HELIX. RECOVER publishes on, but the stop does not arrive.
+  HELIX does not prevent this; a longer CycloneDDS lease might, see
+  [LIMITATIONS.md](LIMITATIONS.md).
 - **FastDDS showed no stall**, with shared memory on and 0 port rebuilds. An
   earlier emulation suggested otherwise. It missed one call,
   `pthread_mutex_timedlock()`, so FastDDS's locks timed out at once and it
@@ -140,8 +145,9 @@ With the robot on a stand or held safe, an operator at the stop, and StopMove
    fault to zero odometry velocity, and the longest gap in `/cmd_vel`.
 5. During a hold, kill and freeze RECOVER, then `twist_mux`. Compare with the
    table above.
-6. During a hold, step the Orin's clock 30 s back, then forward. Confirm that
-   zeros keep arriving at the driver and that the robot stays still.
+6. During a hold, step the Orin's clock 30 s back. Watch for at least 60 s: a loss
+   of about 6 s is expected some 30 s after the step. Record whether zeros keep
+   arriving at the driver and what the robot does.
 7. Repeat 4 and 6 with the full onboard load, recording each process's CPU wait
    time.
 8. Repeat 2, 4 and 5 once a deadman and a liveness lock exist.
@@ -152,4 +158,6 @@ With the robot on a stand or held safe, an operator at the stop, and StopMove
 python3 scripts/stop_chain_faults.py --out results/stop_chain_faults.json
 python3 scripts/clock_step_transport.py --out results/clock_step_transport.json
 scripts/clock_step_vm.sh results/clock_step_transport_vm.json
+VM_COMMAND="python3 scripts/cyclonedds_step_repro.py --real-clock --out /share/result.json" \
+    scripts/clock_step_vm.sh results/cyclonedds_step_repro_vm.json
 ```

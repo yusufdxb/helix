@@ -165,3 +165,48 @@ def test_heartbeat_monitor_reports_the_same_crashes(monkeypatch, steps):
     assert len(control[0]) == 2, "control must see both crashes"
     assert control[1][0][1] == DiagnosticStatus.OK
     assert _run_heartbeat_monitor(monkeypatch, steps) == control
+
+
+# ── AnomalyDetector after a freeze ───────────────────────────────────────────
+
+@pytest.fixture
+def frozen_detector(monkeypatch):
+    """advance(seconds), freeze(seconds), sample(value) and the emission times."""
+    clock = SteppedTime()
+    monkeypatch.setattr(anomaly_detector, "time", clock)
+    node = anomaly_detector.AnomalyDetector()
+    node.trigger_configure()
+    faults = Recorder(clock)
+    node._fault_pub = faults
+
+    def freeze(seconds):
+        clock.advance(seconds)
+        node.on_resumed(seconds)
+
+    yield clock.advance, freeze, lambda v: node._process_sample("rate", v), faults
+    node._fault_pub = None
+    node.destroy_node()
+
+
+@pytest.mark.parametrize("pauses", [(7.0,), (7.0, 0.4)], ids=["one_freeze", "two_freezes"])
+def test_late_redelivery_does_not_lengthen_an_anomaly(frozen_detector, pauses):
+    """The rest of a brief anomaly arrives 3 s after the resume, as under FastDDS."""
+    advance, freeze, sample, faults = frozen_detector
+    sample(math.nan)
+    for seconds in pauses:
+        advance(0.3)
+        freeze(seconds)
+    advance(3.0)
+    for value in (math.nan, math.nan, 10.0, 10.1):
+        sample(value)
+    assert faults.times == []
+
+
+def test_repeated_stalls_do_not_hide_a_lasting_anomaly(frozen_detector):
+    advance, freeze, sample, faults = frozen_detector
+    for _ in range(3):
+        for _ in range(4):
+            sample(math.nan)
+            advance(0.5)
+        freeze(0.3)
+    assert faults.times

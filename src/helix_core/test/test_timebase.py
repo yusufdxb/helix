@@ -105,6 +105,26 @@ def test_timers_follow_a_real_clock_topic_across_pause_and_loop():
         source.destroy_node()
 
 
+def test_a_pause_is_told_before_any_queued_callback():
+    order = []
+    node = rclpy.create_node("timebase_paused")
+    node.on_resumed = lambda seconds: order.append(round(seconds))
+    executor = timebase._PauseAwareExecutor(node, timeout_sec=60.0)
+    executor.add_node(node)
+    executor.watch.stop()
+    try:
+        guard = node.create_guard_condition(lambda: order.append("callback"))
+        guard.trigger()
+        executor._alive_at -= 7.0   # as if frozen since then
+        executor.spin_once(timeout_sec=1.0)
+        guard.trigger()
+        executor.spin_once(timeout_sec=1.0)
+        assert order == [7, "callback", "callback"]
+    finally:
+        executor.shutdown()
+        node.destroy_node()
+
+
 def _wait_for(condition, timeout_sec=2.0):
     deadline = time.monotonic() + timeout_sec
     while not condition() and time.monotonic() < deadline:

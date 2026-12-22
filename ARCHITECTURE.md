@@ -1,6 +1,6 @@
 # HELIX Architecture
 
-HELIX is a four-tier self-healing layer for ROS 2 robots. It monitors the live
+HELIX is a four-tier fault monitoring layer for ROS 2 robots. It monitors the live
 graph, classifies anomalies into recovery hints, applies a strict safety
 envelope before any actuation, and produces operator-readable explanations.
 
@@ -51,8 +51,8 @@ and `pose_drift_monitor` (rolling displacement rate).
   STOP_AND_HOLD hint with confidence 0.9.
 - **R2.** A RESUME hint fires from a timer once the anomaly stream has been
   quiet for `anomaly_clear_seconds`.
-- **R3.** A LOG_PATTERN fault emits a STOP_AND_HOLD hint.
-- **R4.** A heartbeat-loss CRASH fault emits a STOP_AND_HOLD hint.
+- **R3.** A LOG_PATTERN fault at CRITICAL severity emits a STOP_AND_HOLD hint.
+- **R4.** A CRASH fault emits a LOG_ONLY hint: it is logged, and nothing stops.
 
 The rules live in `helix_diagnosis.rules` as pure functions and are
 unit-testable without ROS 2. `RecoveryHint` messages are published to
@@ -182,12 +182,43 @@ replayed at normal speed to reproduce live behaviour: replayed several times
 faster, faults arrive less often than the clear window expects, and DIAGNOSE
 alternates between STOP and RESUME during a live fault.
 
+### After a freeze, a node does not trust its queue
+
+A process that was frozen (SIGSTOP, a starved CPU) handles its message queue at
+once when it runs again, and nothing tells how old those messages are. HELIX's
+Python nodes and the C++ detector notice a pause of more than 0.25 s before they
+handle anything queued (`spin()` in `helix_core/timebase.py`, `note_alive()` in
+C++). For 3.5 s after it (`SETTLE_SEC`):
+
+- RECOVER accepts every STOP whatever the cooldown. It defers a RESUME until the
+  end and drops it if a STOP follows, so a queued stop cannot be lost.
+- DIAGNOSE restarts its clear window.
+- The detectors do not count frozen time as part of an anomaly.
+- The rate monitor publishes nothing until it has seen a full new window. The pose
+  monitor waits for new poses. Silence is still reported as stale.
+- The heartbeat monitor shows nodes as unknown, and calls one crashed only after
+  3.5 s of silence.
+
+A node frozen for longer than its timeout logs an error and raises a `NETWORK`
+fault, `not_running`.
+
+**Why not the messages' send times?** A first version used them. They would tell
+at once that a queued message is old, which saves 2 to 5 s in reporting a dead
+source. But they are wall time, often another computer's, and the offset between
+two clocks is unknown at first and changes with every step. In
+`test_two_clocks.py` (sources 100 s behind and ahead, stalls, clock steps) that
+version sent 40 to 44 STOP hints for healthy sources; this one sends none
+([`results/two_clocks_comparison.json`](results/two_clocks_comparison.json)). The
+price is a longer hold after a freeze, and with pauses that keep coming, a hold
+that lasts until they stop. What would justify going back: synchronised clocks
+that are themselves monitored.
+
 ## Hardware Validation Boundary
 
 Eight on-robot trials on a Unitree GO2 with a Jetson Orin NX (2026-04-03 to
-2026-04-23) cover persistent Jetson deployment, hardware-validated detection
-on live LiDAR rate anomalies, ground-truth fault injection at ~1.8 s
-end-to-end, and the Trial 8 (2026-04-23) closed-loop run (30 anomalies, 14 hints, 14
+2026-04-23) cover persistent Jetson deployment, fault reports
+on live LiDAR rate changes of unknown cause, an injected error log detected within
+about 2 s (a covered LiDAR and an unplugged microphone were missed), and the Trial 8 (2026-04-23) closed-loop run (30 anomalies, 14 hints, 14
 audited actions, 3,064 zero-twist commands in a 7m19s bag).
 
 Validation covers the trials above; continuous field deployment, multi-day stability,

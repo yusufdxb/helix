@@ -85,6 +85,9 @@ jobs:
           # tests run under FastDDS and under CycloneDDS, the robot's RMW.
           echo "::group::pytest helix_bringup"
           python3 -m pytest src/helix_bringup/test/ -v --timeout=60
+          RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m pytest \
+            src/helix_bringup/test/test_frozen_nodes.py \
+            src/helix_bringup/test/test_two_clocks.py -v --timeout=60
           echo "::endgroup::"
 
       - name: Run C++ tests (helix_sensing_cpp)

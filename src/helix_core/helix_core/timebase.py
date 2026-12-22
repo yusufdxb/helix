@@ -15,10 +15,25 @@ SENSE's gates and windows and RECOVER always use the steady clock, so only a
 bag replayed at normal speed keeps the timing between the stages it had live.
 
 Message timestamps are not durations: keep those on the wall or ROS clock.
+
+A process that was frozen (SIGSTOP, a starved CPU) finds a queue of messages
+when it runs again, and cannot tell how old they are. spin() tells the node
+before it handles any of them. Send times are not used: they are read from
+another clock, perhaps another computer's.
 """
 import threading
 import time
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
+
+from rclpy.executors import SingleThreadedExecutor
+
+from helix_msgs.msg import FaultEvent
+
+ALIVE_PERIOD_SEC = 0.05
+PAUSE_SEC = 0.25    # a longer gap between signs of life is a pause
+# For this long after a pause, messages may still date from before it. FastDDS
+# was measured to redeliver for up to 3 s.
+SETTLE_SEC = 3.5
 
 
 class ElapsedClock:
@@ -129,3 +144,67 @@ def stop_timer(node, timer) -> None:
     timer.cancel()
     if not isinstance(timer, SteadyTimer):
         node.destroy_timer(timer)
+
+
+class _PauseAwareExecutor(SingleThreadedExecutor):
+    """Tells the node that it did not run, before it handles anything queued."""
+
+    def __init__(self, node, timeout_sec: float) -> None:
+        super().__init__(context=node.context)
+        self._node = node
+        self._timeout = timeout_sec
+        self._faults = node.create_publisher(FaultEvent, '/helix/faults', 10)
+        self._lock = threading.Lock()
+        self._alive_at = time.monotonic()
+        self._pauses: List[float] = []
+        self.watch = SteadyThread(ALIVE_PERIOD_SEC, self._note_alive)
+
+    def _note_alive(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if now - self._alive_at > PAUSE_SEC:
+                self._pauses.append(now - self._alive_at)
+            self._alive_at = now
+
+    def wait_for_ready_callbacks(self, *args, **kwargs):
+        # rclpy's documented hook for executors; every callback comes from here.
+        ready = super().wait_for_ready_callbacks(*args, **kwargs)
+        self._note_alive()
+        with self._lock:
+            pauses, self._pauses = self._pauses, []
+        for seconds in pauses:
+            self._report_pause(seconds)
+        return ready
+
+    def _report_pause(self, seconds: float) -> None:
+        resumed = getattr(self._node, 'on_resumed', None)
+        if resumed is not None:
+            resumed(seconds)
+        if seconds <= self._timeout:
+            return
+        self._node.get_logger().error(
+            f'This node did not run for {seconds:.1f}s, longer than its timeout of '
+            f'{self._timeout:.1f}s. It missed what happened meanwhile.')
+        self._faults.publish(FaultEvent(
+            node_name=self._node.get_name(), fault_type='NETWORK', severity=2,
+            detail=f'{self._node.get_name()} did not run for {seconds:.1f}s',
+            timestamp=time.time(),
+            context_keys=['violation_type', 'seconds'],
+            context_values=['not_running', f'{seconds:.3f}']))
+
+
+def spin(node, timeout_sec: float) -> None:
+    """rclpy.spin() for a node that judges how long something lasted.
+
+    After a pause, node.on_resumed(seconds) is called first, if it exists. A
+    pause longer than ``timeout_sec``, the node's shortest timeout, is an
+    error-level fault.
+    """
+    executor = _PauseAwareExecutor(node, timeout_sec)
+    executor.add_node(node)
+    try:
+        while executor.context.ok():
+            executor.spin_once()
+    finally:
+        executor.watch.stop()
+        executor.remove_node(node)

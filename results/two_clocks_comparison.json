@@ -1,0 +1,11 @@
+{
+ "kind": "software test, injected stalls, freeze and emulated clock steps; no robot",
+ "command": "RMW_IMPLEMENTATION=<rmw> python3 -m pytest src/helix_bringup/test/test_two_clocks.py, with each version's workspace sourced",
+ "runs_per_cell": 1,
+ "fields": "STOP hints while both sources were healthy (33 s); seconds from a source's death to the first STOP hint",
+ "versions": {
+  "6d68178 (main before this change)": {"rmw_cyclonedds_cpp": [0, 7.0], "rmw_fastrtps_cpp": [0, 15.3]},
+  "1400cc0 (send times, rejected)": {"rmw_cyclonedds_cpp": [44, 12.8], "rmw_fastrtps_cpp": [40, 13.0]},
+  "this change": {"rmw_cyclonedds_cpp": [0, 8.0], "rmw_fastrtps_cpp": [0, 15.5]}
+ }
+}

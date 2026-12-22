@@ -35,6 +35,54 @@ on again after 0.5 s. The heartbeat monitor reports the crash, but no component
 acts on it. HELIX also has no control over what the robot's driver does when
 `/cmd_vel` goes silent. See [STOP_CHAIN.md](STOP_CHAIN.md).
 
+## False Stop at Startup
+
+HELIX can raise a STOP for a healthy source 2 to 4 s after it starts. Until a source
+is connected, the rate monitor calls it stale, and the detectors count those
+readings. The first real rates are then compared with a baseline of only two or
+three values, which completes the anomaly. DIAGNOSE releases the hold after 3 s
+without a fault.
+
+This is the safe direction, but it is false. Starts with a STOP, on one busy CPU
+([`results/startup_false_stop.json`](../results/startup_false_stop.json)):
+
+| | FastDDS | CycloneDDS |
+|---|---|---|
+| Source started just before the rate monitor | 8 of 44 | 0 of 12 |
+| Source started 1.7 s after it | 14 of 28 | 0 of 4 |
+
+Start the sources before HELIX to make it less likely.
+
+## Frozen Processes
+
+HELIX's nodes are careful after a freeze ([ARCHITECTURE.md](../ARCHITECTURE.md)),
+but gaps remain:
+
+- A frozen RECOVER sends no zeros, so nav drives until it runs again.
+- **Messages sent to a frozen node can be lost.** In a test, a STOP sent 8.5 s into
+  a 9 s freeze under CycloneDDS never arrived, and the robot was not held. DIAGNOSE
+  repeats the STOP while a fault goes on, but a single one, from a critical log
+  line, is not repeated.
+- **A lost RESUME holds the robot.** DIAGNOSE sends it once. If RECOVER is frozen for
+  long enough to lose it, the robot is held until the next STOP and RESUME.
+- **Freezing only the rate monitor can release a stop.** In a test, it was frozen for
+  4 s while a sensor was dead. DIAGNOSE then saw no fault for 3 s and took that for
+  the all-clear. It does not ask whether the monitors are running.
+- A detector delays a fault after a stall if samples come only once a second, as
+  `/diagnostics` does: to 5 to 7 s instead of 2.
+- After about 10 s, the DDS lease, other processes drop the frozen one. Its first
+  messages after the resume, including `not_running`, can be lost.
+- While pauses keep coming, no rate is known, so a source that slows down goes
+  unnoticed. One that dies is still noticed, but later: after 8 s under CycloneDDS
+  and 16 s under FastDDS, with a 0.3 s stall every 3 s. `test_two_clocks.py` allows
+  12 s and 25 s, so it would not notice FastDDS getting slower within that.
+- `json_state_parser` and the context buffer report that they were frozen, but
+  repeat their last values without marking them old. `twist_mux` and the explainer
+  do not notice a freeze.
+
+Tested in software with SIGSTOP and emulated clock steps. Nothing was frozen on
+the robot.
+
 ## Wall-Clock Steps in twist_mux
 
 `twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,
@@ -53,15 +101,38 @@ while running (for example, let chrony slew), or restart `twist_mux` afterwards.
 
 ## Wall-Clock Steps and CycloneDDS
 
-With CycloneDDS, a step back stalls a node that is waiting until its next
-message arrives. HELIX's Python nodes wake themselves. The C++ anomaly
-detector does not: it wakes on every metric, but its heartbeat can pause if no
-metrics arrive, and the heartbeat monitor may then report it as crashed. That
-fault is logged only. CycloneDDS's own threads were not examined, and other
-nodes, including `twist_mux` and the robot's driver, have the same exposure.
+CycloneDDS, the robot's RMW, waits on the wall clock in two places.
 
-The stall and its fix were confirmed with real clock steps in a virtual machine
-([STOP_CHAIN.md](STOP_CHAIN.md)). No clock was stepped on the robot.
+- **A node that is waiting** sleeps through a step back until its next message.
+  HELIX's Python nodes wake themselves. The C++ anomaly detector does not: it
+  wakes on every metric, but its heartbeat can pause if no metrics arrive.
+- **CycloneDDS's own threads** stop for about the size of the step. Processes can
+  then lose each other for about 6 s. That starts about 1 to 7 s plus the size of the
+  step after it, depending on when the processes were started.
+
+The second was measured with real clock steps in a virtual machine, with plain ROS 2
+publishers and subscribers and no HELIX code
+([`results/cyclonedds_step_repro_vm.json`](../results/cyclonedds_step_repro_vm.json)):
+
+| Step back | Pairs that lost each other |
+|---|---|
+| none, 1 s, 2 s | 0 of 24 |
+| 3 s | 1 of 8 |
+| 5, 12, 30, 60 s | 32 of 32 |
+| 30, 55 s, with a 60 s lease | 0 of 16 |
+
+These pairs were all started together. With staggered starts, a review of this work saw
+3 of 4 pairs lose each other at 3 s, and one pair survive a step of 5 s. So a loss is
+possible from 3 s on, likely from 5 s, and not certain.
+
+**HELIX does not prevent this.** Stop commands can be lost in that time, although
+RECOVER keeps publishing, and a healthy sensor can look dead. Do not step the clock
+back while the stack runs; restart every ROS 2 process if it happened.
+
+CycloneDDS's setting `Discovery/LeaseDuration` (10 s by default) is an option: 60 s
+avoided the loss above. The price is that a process that dies is noticed later by its
+peers. It was tried only in the virtual machine, not with HELIX or on the robot, and
+HELIX does not set it.
 
 ## No End-to-End Field Deployment
 

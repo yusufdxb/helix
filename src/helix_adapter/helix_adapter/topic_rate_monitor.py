@@ -12,10 +12,14 @@ Parameters:
     sim_mode (bool, default False): if true, remap /utlidar/cloud to
         /utlidar/cloud_throttled for Isaac Sim fault-injection harness.
 """
+import math
+import time
+from typing import Optional
+
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import create_elapsed_timer, stop_timer
+from helix_core.timebase import SETTLE_SEC, create_elapsed_timer, spin, stop_timer
 from nav_msgs.msg import Odometry
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -34,6 +38,8 @@ _DEFAULT_TOPICS = [
     "/gnss",
     "/multiplestate",
 ]
+
+DEFAULT_WINDOW_SEC = 5.0
 
 # ROS message type registry, kept small & explicit so failing imports surface
 # at configure time, not later as KeyError in a callback.
@@ -55,12 +61,16 @@ class TopicRateMonitor(LifecycleNode):
     def __init__(self) -> None:
         super().__init__("helix_topic_rate_monitor")
         self._heartbeat = Heartbeat(self)
-        self.declare_parameter("window_sec", 5.0)
+        self.declare_parameter("window_sec", DEFAULT_WINDOW_SEC)
         self.declare_parameter("publish_period_sec", 0.5)
         self.declare_parameter("topics", _DEFAULT_TOPICS)
         self.declare_parameter("sim_mode", False)
 
         self._windows: dict = {}
+        # After this process was frozen (monotonic): arrivals before _settled_at
+        # may be old ones, and no rate is known until _known_at.
+        self._settled_at = self._known_at = 0.0
+        self._last_arrival: dict = {}
         self._subs: list = []
         self._metrics_pub = None
         self._timer = None
@@ -85,6 +95,7 @@ class TopicRateMonitor(LifecycleNode):
 
     def on_configure(self, state: State) -> TransitionCallbackReturn:
         window_sec = float(self.get_parameter("window_sec").value)
+        self._window_sec = window_sec
         topics = self._resolve_topics()
 
         for topic in topics:
@@ -96,7 +107,7 @@ class TopicRateMonitor(LifecycleNode):
             msg_type = _TYPE_MAP[topic]
             sub = self.create_subscription(
                 msg_type, topic,
-                lambda _msg, t=topic: self._windows[t].record(),
+                lambda _msg, t=topic: self._on_message(t),
                 self._qos_for(msg_type),
             )
             self._subs.append(sub)
@@ -130,6 +141,7 @@ class TopicRateMonitor(LifecycleNode):
             self.destroy_subscription(sub)
         self._subs.clear()
         self._windows.clear()
+        self._last_arrival.clear()
         if self._metrics_pub is not None:
             self.destroy_publisher(self._metrics_pub)
             self._metrics_pub = None
@@ -138,21 +150,50 @@ class TopicRateMonitor(LifecycleNode):
     def on_shutdown(self, state: State) -> TransitionCallbackReturn:
         return self.on_cleanup(state)
 
+    def on_resumed(self, seconds: float) -> None:
+        """Called before queued messages when this process had been frozen.
+
+        Arrival times are wrong until the queue is drained, so relearn the rates
+        from a full window after that. Silence is still told: it is counted in
+        time that this process ran, and any arrival ends it.
+        """
+        now = time.monotonic()
+        self._settled_at = now + SETTLE_SEC
+        self._known_at = self._settled_at + self._window_sec
+        for topic, window in self._windows.items():
+            window.clear()
+            if topic in self._last_arrival:
+                self._last_arrival[topic] = min(now, self._last_arrival[topic] + seconds)
+
+    def _on_message(self, topic: str) -> None:
+        now = self._last_arrival[topic] = time.monotonic()
+        if now >= self._settled_at:
+            self._windows[topic].record()
+
+    def _rate(self, topic: str) -> Optional[float]:
+        """Hz, NaN if silent for the window, or None if not known after a pause."""
+        now = time.monotonic()
+        if now >= self._known_at:
+            return self._windows[topic].rate_or_nan()
+        silent = now - self._last_arrival.get(topic, -math.inf)
+        return math.nan if silent > self._window_sec else None
+
     def _publish(self) -> None:
         if self._metrics_pub is None:
             return
-        for topic, window in self._windows.items():
+        for topic in self._windows:
+            rate = self._rate(topic)
+            if rate is None:
+                continue
             clean = topic.replace("/", "_").lstrip("_")
-            self._metrics_pub.publish(
-                make_metric(f"rate_hz/{clean}", window.rate_or_nan())
-            )
+            self._metrics_pub.publish(make_metric(f"rate_hz/{clean}", rate))
 
 
 def main(args=None):
     rclpy.init(args=args)
     node = TopicRateMonitor()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_WINDOW_SEC)
     except KeyboardInterrupt:
         pass
     finally:

@@ -3,13 +3,15 @@
 [![CI](https://github.com/yusufdxb/helix/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yusufdxb/helix/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-Runtime fault monitoring for ROS 2 robots: it detects a fault, decides by fixed rules whether the robot should hold still, and publishes a zero-velocity command until the fault reports stop. It repairs nothing itself.
+**Who may stop a robot when the monitoring itself may be wrong?** A monitor that stops too easily halts a healthy robot. One that dies or freezes can let a stop go.
 
-**On a Unitree GO2, the whole chain ran on the robot's Jetson for 7 minutes, from detection to the published stop command. Nothing subscribed to that command, so HELIX has not been shown to stop a real robot.**
+**What was built.** HELIX watches a ROS 2 robot, decides by fixed rules whether it should hold still, and publishes a zero-velocity command until the fault reports stop. Navigation ranks below it, the operator's joystick above it. It repairs nothing itself.
 
-- **Best hardware evidence:** in that run (23 April 2026, robot idle), 30 fault reports led to 14 decisions, all logged, and 3,064 zero-velocity commands. No fault had been induced, so the 9 stop decisions among them count as false alarms.
-- **Best software evidence:** faults injected into the stop path show where it breaks. **If the recovery node is killed or frozen during a stop, navigation drives again after about 0.5 s** (12 of 12 runs). If `twist_mux` is killed, its output goes silent.
-- **Not proven:** that a stop reaches the motors.
+**What was found:**
+
+- **The monitor is wrong often enough to matter.** On an idle Unitree GO2, the whole chain ran on the robot's Jetson for 7 minutes and decided to stop 9 times, although no fault had been induced. The settings have been made less sensitive since. They now miss 61 of 62 sustained 10-sigma shifts added to recorded data.
+- **A stop is only as alive as the node that sends it.** If the recovery node is killed or frozen during a stop, navigation drives again after about 0.5 s (12 of 12 software runs). Freezing only the node that measures topic rates can also release a stop while the sensor is still dead.
+- **Not proven:** that a stop reaches the motors. On the robot, nothing subscribed to the command.
 
 Do not rely on HELIX to stop a robot.
 
@@ -58,15 +60,16 @@ No robot was involved in any of this.
   - Recovery node killed during a stop: navigation drove again after about 0.5 s, in 6 of 6 runs. Restarting the node did not help, because it does not remember the hold.
   - Recovery node frozen for 3 s: navigation drove until it woke up, in 6 of 6 runs.
   - `twist_mux` killed during a stop: its output went silent. What the GO2's driver does then is unknown.
-- **Clock steps.** With CycloneDDS, the middleware on the robot, setting the clock back 30 s stalls an idle node. With ordinary timers a held stop then went silent for the remaining 30 s, in 3 of 3 runs. HELIX now publishes the stop from its own thread on a monotonic clock, and the longest gap at a receiver was 0.066 s. That covers only the 31 s of each run, in which the clock was stepped again and again. It says nothing about delivery after that. FastDDS did not stall in these runs. The clock steps were real, in a virtual machine, not on a robot ([data](results/clock_step_transport_vm.json)).
+- **Clock steps.** With CycloneDDS, the middleware on the robot, setting the clock back 30 s stalls an idle node. With ordinary timers a held stop then went silent for the remaining 30 s, in 3 of 3 runs. HELIX now publishes the stop from its own thread on a monotonic clock, and the longest gap at a receiver was 0.066 s. FastDDS did not stall. These runs lasted 31 s, too short to show a second effect of CycloneDDS: processes can lose each other for about 6 s, starting about 1 to 7 s plus the size of the step after it. This is possible from a step of 3 s, likely from 5 s, and not certain ([data](results/cyclonedds_step_repro_vm.json)). The stop is still published in that time but may not arrive, and HELIX does not prevent it. All clock steps were real, in a virtual machine, not on a robot ([data](results/clock_step_transport_vm.json)).
 - **Detector.** On recorded GO2 data with 62 synthetic faults of each kind, the shipped settings catch every topic that goes silent but only 1 of 62 sustained 10-sigma shifts: the fault fills the window it is compared with. Other settings catch 60 of 62 and are not yet the default ([analysis](analysis/README.md)).
 
 ## What is open
 
 - **Nothing outside the recovery node enforces a stop.** The heartbeat monitor reports its death, but no component acts on it. Independent stop enforcement is being built for version 3 and is not verified.
 - **The last links are untested:** the GO2's driver and motion controller have never received a stop from this code in a recorded run on `main`. [Every link, with its status](docs/STOP_CHAIN.md). At least one public driver would drop it: [`go2_ros2_sdk`](https://github.com/abizovnuralem/go2_ros2_sdk/blob/b440609591a249e7bdd4bbc88e056a3660575447/go2_robot_sdk/go2_robot_sdk/application/services/robot_control_service.py#L22-L32) sends a move command only if a velocity is not zero, so HELIX's zero velocity would never reach the robot through it. This is from reading its source, not from a test.
-- **False stops at startup.** HELIX can ask for a stop 2 to 4 s after it starts although the sensor is healthy, because it compares the first readings with a baseline of two or three values. In software on a busy CPU, this happened in 8 of 44 normal starts with FastDDS and in none of 12 with CycloneDDS. Proposed, not built: no verdict before a minimum number of real readings, while a sensor that never connects is still reported.
+- **False stops at startup.** HELIX can ask for a stop 2 to 4 s after it starts although the sensor is healthy, because it compares the first readings with a baseline of two or three values. In software on a busy CPU, with the sensor started first, this happened in 8 of 44 starts with FastDDS and in none of 12 with CycloneDDS ([data](results/startup_false_stop.json)). Proposed, not built: no verdict before a minimum number of real readings, while a sensor that never connects is still reported.
 - **Late faults on slow topics.** With one sample per second, as on `/diagnostics`, a stall of the detector delays a fault to 5 to 7 s instead of 2 s. Proposed, not tested: raise the detector's restart limit from 1.0 to 1.5 s.
+- **The all-clear is not checked.** After 3 s without a fault report, the hold ends. HELIX does not ask whether the monitors were running in that time ([limitations](docs/LIMITATIONS.md)).
 - **`twist_mux` uses the wall clock.** After a step back, an idle joystick can block both the stop and navigation.
 - **Few hardware runs.** One robot, runs of up to an hour, one successful injected detection.
 

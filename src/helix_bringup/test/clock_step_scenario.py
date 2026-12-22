@@ -92,7 +92,12 @@ def run_node(name, *ros_args):
     if name == "RecoveryNode":
         trace_publishes(node, os.environ["CLOCK_STEP_TRACE"])
         node._on_hint(STOP)  # hold from the start; no message wakes the node later
-    rclpy.spin(node)
+    # Spin as the node's own main() does.
+    spin = getattr(sys.modules[type(node).__module__], "spin", None)
+    if spin is not None:
+        spin(node, 5.0)
+    else:
+        rclpy.spin(node)
 
 
 def write_schedule(path, steps):
