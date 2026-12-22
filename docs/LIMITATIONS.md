@@ -87,17 +87,28 @@ CycloneDDS, the robot's RMW, waits on the wall clock in two places.
 - **A node that is waiting** sleeps through a step back until its next message.
   HELIX's Python nodes wake themselves. The C++ anomaly detector does not: it
   wakes on every metric, but its heartbeat can pause if no metrics arrive.
-- **CycloneDDS's own threads** stop for the size of the step. When the step is
-  longer than the 10 s lease, processes then lose each other. After one 30 s step
-  back, a plain ROS 2 publisher and subscriber without any HELIX code heard nothing
-  of each other for 6 s, about 31 s after the step.
+- **CycloneDDS's own threads** stop for about the size of the step. Processes can
+  then lose each other for about 6 s, some time after the step.
 
-**The second is not fixed and HELIX cannot fix it.** Stop commands can be lost in
-that time, although RECOVER keeps publishing, and a healthy sensor can look dead.
-Do not step the clock back while the stack runs; restart every ROS 2 process if it
-happened. Shown with real clock steps in a virtual machine
-([`results/cyclonedds_step_repro_vm.json`](../results/cyclonedds_step_repro_vm.json));
-no clock was stepped on the robot.
+The second was measured with real clock steps in a virtual machine, with plain ROS 2
+publishers and subscribers and no HELIX code
+([`results/cyclonedds_step_repro_vm.json`](../results/cyclonedds_step_repro_vm.json)):
+
+| Step back | Pairs that lost each other |
+|---|---|
+| none, 1 s, 2 s | 0 of 24 |
+| 3 s | 1 of 8 |
+| 5, 12, 30, 60 s | 32 of 32 |
+| 30, 55 s, with a 60 s lease | 0 of 16 |
+
+**HELIX does not prevent this.** Stop commands can be lost in that time, although
+RECOVER keeps publishing, and a healthy sensor can look dead. Do not step the clock
+back while the stack runs; restart every ROS 2 process if it happened.
+
+CycloneDDS's setting `Discovery/LeaseDuration` (10 s by default) is an option: 60 s
+avoided the loss above. The price is that a process that dies is noticed later by its
+peers. It was tried only in the virtual machine, not with HELIX or on the robot, and
+HELIX does not set it.
 
 ## No End-to-End Field Deployment
 

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""After a wall-clock step back, does a reliable topic recover from a lost message?
+"""After a wall-clock step back, do two ROS 2 processes still hear each other?
 
-No HELIX code: one rclpy publisher (reliable, 50 Hz, depth 10) and one
-subscriber in two processes. The subscriber's process is stopped for 0.3 s every
-2 s, so that it misses messages and has to ask for them again. The clock is
-stepped 30 s back at 5 s, or not at all. Prints the longest silence at the
-subscriber in 45 s.
+No HELIX code: a publisher (reliable, 50 Hz, depth 10) and a subscriber in two
+processes; several such pairs at once, each in its own ROS domain. The clock is
+stepped back once. Prints each pair's longest silence until 20 s after one step
+size has passed, because that is when CycloneDDS loses its peers.
 
-    cyclonedds_step_repro.py [--real-clock]    # the latter only in clock_step_vm.sh
+    cyclonedds_step_repro.py --out FILE [--real-clock]
+
+--real-clock works only in the virtual machine of clock_step_vm.sh.
 """
 import argparse
 import json
 import os
-import signal
 import subprocess
 import sys
 import tempfile
@@ -21,7 +21,14 @@ from pathlib import Path
 
 VM_MARKER = Path("/run/helix-clock-step-vm")
 SHIM = Path(__file__).resolve().parent.parent / "src/helix_bringup/test/clock_step_shim.c"
-STEP_AT, STEP, END = 5.0, -30.0, 45.0
+STEP_AT = 5.0
+PAIRS = 4
+LEASE = ("<CycloneDDS><Domain><Discovery><LeaseDuration>{}s</LeaseDuration></Discovery>"
+         "</Domain></CycloneDDS>")
+CYCLONE, FAST = "rmw_cyclonedds_cpp", "rmw_fastrtps_cpp"
+# (RMW, seconds back, CycloneDDS lease or None for its default of 10 s)
+CONDITIONS = [(CYCLONE, s, None) for s in (0, 1, 2, 3, 5, 12, 30, 60)] + [
+    (CYCLONE, 30, 60), (CYCLONE, 55, 60), (FAST, 30, None)]
 
 
 def publish():
@@ -43,47 +50,50 @@ def subscribe():
     rclpy.spin(node)
 
 
-def run(rmw, step, stall, real_clock, tmp):
+def run(rmw, step, lease, real_clock, tmp):
     schedule = tmp / "schedule"
     schedule.write_bytes(bytes(4096))
     env = {**os.environ, "RMW_IMPLEMENTATION": rmw, "ROS_LOCALHOST_ONLY": "1",
            "CLOCK_STEPS_FILE": str(schedule)}
+    env.pop("CYCLONEDDS_URI", None)
+    if lease:
+        env["CYCLONEDDS_URI"] = LEASE.format(lease)
     if not real_clock:
         env["LD_PRELOAD"] = str(tmp / "shim.so")
-    with (tmp / "arrivals").open("w") as out:
-        sub, pub = (subprocess.Popen([sys.executable, __file__, role], env=env, stdout=o,
-                                     stderr=subprocess.DEVNULL)
-                    for role, o in (("subscribe", out), ("publish", subprocess.DEVNULL)))
-        try:
-            time.sleep(4.0)
-            zero = time.monotonic()
-            events = [(STEP_AT, "step")] if step else []
-            if stall:
-                events += [(t, "stall") for t in range(1, int(END) - 1, 2)]
-            for at, what in sorted(events):
-                time.sleep(max(0.0, zero + at - time.monotonic()))
-                if what == "stall":
-                    sub.send_signal(signal.SIGSTOP)
-                    time.sleep(0.3)
-                    sub.send_signal(signal.SIGCONT)
-                elif real_clock:
-                    time.clock_settime(
-                        time.CLOCK_REALTIME, time.time() + STEP)  # wall-ok: the clock stepped
-                else:
-                    words = (1, int(time.monotonic() * 1e9), int(STEP * 1e9))
-                    schedule.write_bytes(b"".join(
-                        w.to_bytes(8, sys.byteorder, signed=True) for w in words) + bytes(4096))
-            time.sleep(max(0.0, zero + END - time.monotonic()))
-        finally:
-            sub.kill()
-            pub.kill()
-            sub.wait()
-            pub.wait()
-    times = [float(x) - zero for x in (tmp / "arrivals").read_text().split()]
-    points = [0.0, *(t for t in times if 0.0 < t < END), END]
-    gap, at = max((b - a, a) for a, b in zip(points, points[1:]))
-    return {"rmw": rmw, "step_back": step, "stalls": stall, "longest_silence_s": round(gap, 2),
-            "from_s": round(at, 2)}
+    end = STEP_AT + step + 20.0
+    procs, files = [], []
+    try:
+        for pair in range(PAIRS):
+            files.append((tmp / f"arrivals{pair}").open("w"))
+            for role, out in (("subscribe", files[-1]), ("publish", subprocess.DEVNULL)):
+                procs.append(subprocess.Popen(
+                    [sys.executable, __file__, role], env={**env, "ROS_DOMAIN_ID": str(60 + pair)},
+                    stdout=out, stderr=subprocess.DEVNULL))
+        time.sleep(8.0)
+        zero = time.monotonic()
+        time.sleep(STEP_AT)
+        if step and real_clock:
+            time.clock_settime(
+                time.CLOCK_REALTIME, time.time() - step)  # wall-ok: the clock being stepped
+        elif step:
+            words = (1, int(time.monotonic() * 1e9), int(-step * 1e9))
+            schedule.write_bytes(b"".join(
+                w.to_bytes(8, sys.byteorder, signed=True) for w in words) + bytes(4096))
+        time.sleep(max(0.0, zero + end - time.monotonic()))
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+        for f in files:
+            f.close()
+    silences = []
+    for pair in range(PAIRS):
+        times = [float(x) - zero for x in (tmp / f"arrivals{pair}").read_text().split()]
+        points = [0.0, *(t for t in times if 0.0 < t < end), end]
+        gap, at = max((b - a, a) for a, b in zip(points, points[1:]))
+        silences.append({"longest_silence_s": round(gap, 2),
+                         "seconds_after_step": round(at - STEP_AT, 1)})
+    return silences
 
 
 def main():
@@ -94,7 +104,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--real-clock", action="store_true")
     parser.add_argument("--repeat", type=int, default=2)
-    parser.add_argument("--out")
+    parser.add_argument("--out", required=True)
     args = parser.parse_args()
     if args.real_clock and not VM_MARKER.exists():
         parser.error("--real-clock steps the system clock and only runs in clock_step_vm.sh")
@@ -104,16 +114,18 @@ def main():
         if not args.real_clock:
             subprocess.run(["cc", "-shared", "-fPIC", "-o", str(tmp / "shim.so"), str(SHIM), "-ldl"],
                            check=True)
-        for rmw in ("rmw_cyclonedds_cpp", "rmw_fastrtps_cpp"):
-            for step, stall in ((True, True), (False, True), (True, False)):
-                for _ in range(args.repeat):
-                    rows.append(run(rmw, step, stall, args.real_clock, tmp))
-                    print(rows[-1], flush=True)
-    if args.out:
-        Path(args.out).write_text(json.dumps({
-            "kind": "software test without HELIX code; " + (
-                "real clock_settime() step in a virtual machine" if args.real_clock
-                else "emulated wall-clock step"), "runs": rows}, indent=1) + "\n")
+        for rmw, step, lease in CONDITIONS:
+            pairs = [p for _ in range(args.repeat)
+                     for p in run(rmw, step, lease, args.real_clock, tmp)]
+            lost = sum(p["longest_silence_s"] > 1.0 for p in pairs)
+            rows.append({"rmw": rmw, "step_back_s": step, "lease_s": lease or "default",
+                         "pairs": len(pairs), "pairs_silent_over_1_s": lost, "each": pairs})
+            print(rmw, "step", step, "lease", lease or "default", f"lost {lost} of {len(pairs)}",
+                  [p["longest_silence_s"] for p in pairs], flush=True)
+    Path(args.out).write_text(json.dumps({
+        "kind": "software test without HELIX code; " + (
+            "real clock_settime() steps in a virtual machine" if args.real_clock
+            else "emulated wall-clock steps"), "conditions": rows}, indent=1) + "\n")
 
 
 if __name__ == "__main__":

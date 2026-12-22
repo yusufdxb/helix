@@ -102,10 +102,10 @@ observer:
 
 - **The CycloneDDS stall is real.** A step back freezes an idle node until its
   next message. This is what the stop thread and the timer threads are for.
-- **These runs were too short to show a second CycloneDDS effect.** They ended
-  before one step size had passed since the last step back. About 31 s after a
-  single 30 s step back, processes lose each other for 6 s, with or without HELIX.
-  RECOVER publishes on, but the stop does not arrive. This is not fixed, see
+- **These runs were too short to show a second CycloneDDS effect.** After a step back
+  of 3 s or more, processes can lose each other for about 6 s, about one step size
+  later, with or without HELIX. RECOVER publishes on, but the stop does not arrive.
+  HELIX does not prevent this; a longer CycloneDDS lease might, see
   [LIMITATIONS.md](LIMITATIONS.md).
 - **FastDDS showed no stall**, with shared memory on and 0 port rebuilds. An
   earlier emulation suggested otherwise. It missed one call,

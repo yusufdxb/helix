@@ -1,89 +1,456 @@
 {
- "kind": "software test without HELIX code; real clock_settime() step in a virtual machine",
- "runs": [
+ "kind": "software test without HELIX code; real clock_settime() steps in a virtual machine",
+ "conditions": [
   {
    "rmw": "rmw_cyclonedds_cpp",
-   "step_back": true,
-   "stalls": true,
-   "longest_silence_s": 6.03,
-   "from_s": 36.34
+   "step_back_s": 0,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 0,
+   "each": [
+    {
+     "longest_silence_s": 0.02,
+     "seconds_after_step": 16.0
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 8.8
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 3.8
+    },
+    {
+     "longest_silence_s": 0.02,
+     "seconds_after_step": -3.2
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -0.3
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -3.3
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -2.8
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -4.9
+    }
+   ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
-   "step_back": true,
-   "stalls": true,
-   "longest_silence_s": 6.02,
-   "from_s": 36.21
+   "step_back_s": 1,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 0,
+   "each": [
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 11.8
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 3.7
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 20.9
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 18.0
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 18.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 13.2
+    },
+    {
+     "longest_silence_s": 0.04,
+     "seconds_after_step": 18.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 18.3
+    }
+   ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
-   "step_back": false,
-   "stalls": true,
-   "longest_silence_s": 0.32,
-   "from_s": 6.98
+   "step_back_s": 2,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 0,
+   "each": [
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 1.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 18.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 9.9
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 18.9
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 4.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -0.0
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 4.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -0.0
+    }
+   ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
-   "step_back": false,
-   "stalls": true,
-   "longest_silence_s": 0.32,
-   "from_s": 14.98
+   "step_back_s": 3,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 1,
+   "each": [
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 5.6
+    },
+    {
+     "longest_silence_s": 5.72,
+     "seconds_after_step": 9.5
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -2.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -2.4
+    },
+    {
+     "longest_silence_s": 0.04,
+     "seconds_after_step": 12.2
+    },
+    {
+     "longest_silence_s": 0.06,
+     "seconds_after_step": 12.2
+    },
+    {
+     "longest_silence_s": 0.05,
+     "seconds_after_step": 12.2
+    },
+    {
+     "longest_silence_s": 0.05,
+     "seconds_after_step": 12.2
+    }
+   ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
-   "step_back": true,
-   "stalls": false,
-   "longest_silence_s": 6.02,
-   "from_s": 36.27
+   "step_back_s": 5,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 8,
+   "each": [
+    {
+     "longest_silence_s": 5.83,
+     "seconds_after_step": 11.5
+    },
+    {
+     "longest_silence_s": 5.7,
+     "seconds_after_step": 11.8
+    },
+    {
+     "longest_silence_s": 5.61,
+     "seconds_after_step": 11.7
+    },
+    {
+     "longest_silence_s": 5.86,
+     "seconds_after_step": 11.6
+    },
+    {
+     "longest_silence_s": 5.91,
+     "seconds_after_step": 11.7
+    },
+    {
+     "longest_silence_s": 5.91,
+     "seconds_after_step": 11.6
+    },
+    {
+     "longest_silence_s": 5.75,
+     "seconds_after_step": 11.7
+    },
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 11.7
+    }
+   ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
-   "step_back": true,
-   "stalls": false,
-   "longest_silence_s": 6.01,
-   "from_s": 36.24
+   "step_back_s": 12,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 8,
+   "each": [
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 18.5
+    },
+    {
+     "longest_silence_s": 5.92,
+     "seconds_after_step": 18.7
+    },
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 18.7
+    },
+    {
+     "longest_silence_s": 5.92,
+     "seconds_after_step": 18.6
+    },
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 18.6
+    },
+    {
+     "longest_silence_s": 5.95,
+     "seconds_after_step": 18.7
+    },
+    {
+     "longest_silence_s": 5.95,
+     "seconds_after_step": 18.6
+    },
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 18.5
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back_s": 30,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 8,
+   "each": [
+    {
+     "longest_silence_s": 5.85,
+     "seconds_after_step": 36.8
+    },
+    {
+     "longest_silence_s": 5.84,
+     "seconds_after_step": 36.6
+    },
+    {
+     "longest_silence_s": 5.95,
+     "seconds_after_step": 36.7
+    },
+    {
+     "longest_silence_s": 5.91,
+     "seconds_after_step": 36.6
+    },
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 36.7
+    },
+    {
+     "longest_silence_s": 5.68,
+     "seconds_after_step": 36.7
+    },
+    {
+     "longest_silence_s": 5.92,
+     "seconds_after_step": 36.8
+    },
+    {
+     "longest_silence_s": 5.94,
+     "seconds_after_step": 36.7
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back_s": 60,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 8,
+   "each": [
+    {
+     "longest_silence_s": 5.96,
+     "seconds_after_step": 66.8
+    },
+    {
+     "longest_silence_s": 5.91,
+     "seconds_after_step": 66.7
+    },
+    {
+     "longest_silence_s": 5.96,
+     "seconds_after_step": 66.8
+    },
+    {
+     "longest_silence_s": 5.94,
+     "seconds_after_step": 66.8
+    },
+    {
+     "longest_silence_s": 5.93,
+     "seconds_after_step": 66.6
+    },
+    {
+     "longest_silence_s": 5.89,
+     "seconds_after_step": 66.5
+    },
+    {
+     "longest_silence_s": 5.79,
+     "seconds_after_step": 66.6
+    },
+    {
+     "longest_silence_s": 5.92,
+     "seconds_after_step": 66.7
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back_s": 30,
+   "lease_s": 60,
+   "pairs": 8,
+   "pairs_silent_over_1_s": 0,
+   "each": [
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 13.5
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 18.7
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 29.9
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 49.3
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 39.9
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 38.8
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 35.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 35.4
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back_s": 55,
+   "lease_s": 60,
+   "pairs": 8,
+   "pairs_silent_over_1_s": 0,
+   "each": [
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 43.1
+    },
+    {
+     "longest_silence_s": 0.04,
+     "seconds_after_step": 46.6
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 44.4
+    },
+    {
+     "longest_silence_s": 0.04,
+     "seconds_after_step": 53.1
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 28.1
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 17.5
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 9.5
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 9.5
+    }
+   ]
   },
   {
    "rmw": "rmw_fastrtps_cpp",
-   "step_back": true,
-   "stalls": true,
-   "longest_silence_s": 0.32,
-   "from_s": 26.98
-  },
-  {
-   "rmw": "rmw_fastrtps_cpp",
-   "step_back": true,
-   "stalls": true,
-   "longest_silence_s": 0.32,
-   "from_s": 4.98
-  },
-  {
-   "rmw": "rmw_fastrtps_cpp",
-   "step_back": false,
-   "stalls": true,
-   "longest_silence_s": 0.32,
-   "from_s": 10.98
-  },
-  {
-   "rmw": "rmw_fastrtps_cpp",
-   "step_back": false,
-   "stalls": true,
-   "longest_silence_s": 0.33,
-   "from_s": 34.98
-  },
-  {
-   "rmw": "rmw_fastrtps_cpp",
-   "step_back": true,
-   "stalls": false,
-   "longest_silence_s": 0.02,
-   "from_s": 23.27
-  },
-  {
-   "rmw": "rmw_fastrtps_cpp",
-   "step_back": true,
-   "stalls": false,
-   "longest_silence_s": 0.02,
-   "from_s": 41.72
+   "step_back_s": 30,
+   "lease_s": "default",
+   "pairs": 8,
+   "pairs_silent_over_1_s": 0,
+   "each": [
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -0.0
+    },
+    {
+     "longest_silence_s": 0.02,
+     "seconds_after_step": 29.9
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": -0.0
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 46.4
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 11.8
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 24.0
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 11.8
+    },
+    {
+     "longest_silence_s": 0.03,
+     "seconds_after_step": 11.8
+    }
+   ]
   }
  ]
 }
