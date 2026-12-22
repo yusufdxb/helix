@@ -17,7 +17,7 @@ find_package(std_msgs REQUIRED)
 find_package(helix_msgs REQUIRED)
 
 # ROS-free core: spec parser, diagnosis/repair policy, process supervision.
-add_library(helix_healer_core STATIC src/spec.cpp src/policy.cpp src/process.cpp src/envelope.cpp src/agent.cpp src/llm_ranker.cpp)
+add_library(helix_healer_core STATIC src/spec.cpp src/mode.cpp src/policy.cpp src/process.cpp src/envelope.cpp src/agent.cpp src/llm_ranker.cpp)
 target_include_directories(helix_healer_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
@@ -45,8 +45,9 @@ install(PROGRAMS scripts/attach_check.py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_healer test/test_spec.cpp test/test_policy.cpp test/test_process.cpp test/test_envelope.cpp test/test_agent.cpp)
+  ament_add_gtest(test_healer test/test_spec.cpp test/test_mode.cpp test/test_policy.cpp test/test_process.cpp test/test_envelope.cpp test/test_agent.cpp)
   target_link_libraries(test_healer helix_healer_core)
+  target_compile_definitions(test_healer PRIVATE HELIX_SPEC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/config")
 endif()
 
 ament_package()

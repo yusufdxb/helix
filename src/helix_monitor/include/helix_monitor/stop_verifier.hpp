@@ -30,7 +30,7 @@ const char* to_string(Verdict v);
 
 struct StopResult {
   Verdict verdict = Verdict::kNone;
-  double t_cmd = 0.0;
+  double t_cmd = 0.0;                       // first command of this stop
   double t = 0.0;                           // decision time
   std::vector<double> metric;               // per group, at decision time (NaN = no data)
 };
@@ -42,6 +42,7 @@ class StopVerifier {
 
   void command(double t);                                   // a stop was commanded at t
   void on_sample(const std::string& stream, const Sample& s);
+  void drop_evidence();                                     // the monitor was frozen: nothing seen so far is recent
   // Advances the decision; returns true and fills `out` when a pending stop resolves.
   bool tick(double t, StopResult& out);
   Verdict state() const { return state_; }
@@ -54,7 +55,7 @@ class StopVerifier {
   Params p_;
   std::vector<Buf> bufs_;
   Verdict state_ = Verdict::kNone;
-  double t_cmd_ = 0.0;
+  double t_first_ = 0.0;                                    // first command of the pending stop
 };
 
 }  // namespace helix_monitor

@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <filesystem>
+
 #include <cmath>
 
 #include "helix_monitor/config.hpp"
@@ -175,4 +177,73 @@ TEST(Config, ParsesAndRejects) {
   EXPECT_THROW(parse_config("bogus x\n"), std::runtime_error);
   EXPECT_THROW(parse_config("residual a b a_ch=0,1 b_ch=0,1,2\n"), std::runtime_error);
   EXPECT_THROW(parse_config("rate imu min_hz=abc\n"), std::runtime_error);
+}
+
+// A limit that is NaN or infinite switches its check off, or lets a moving robot count as stopped.
+TEST(Config, RejectsLimitsThatDisableAlarmsOrFakeAStop) {
+  const char* bad[] = {
+      "rate imu timeout_s=inf\n", "rate imu timeout_s=nan\n", "rate imu min_hz=nan\n", "rate imu timeout_s=0\n",
+      "rate imu window_s=-1\n", "rate imu min_hz=10 max_hz=5\n", "rate imu timeout_s=0.1x\n",
+      "rate imu timout_s=0.1\n",  // misspelt: the default used to apply without a word
+      "frozen imu frozen_s=inf\n", "frozen imu min_count=-1\n", "stamp imu stall_s=nan\n",
+      "range imu ch=0 lo=nan hi=1\n", "range imu ch=0 lo=2 hi=1\n", "range imu ch=-1 lo=0 hi=1\n",
+      "residual a b a_ch=0,1,2 b_ch=0,1,2 threshold=inf\n",
+      "group g low ch=0 quiet=inf\n", "group g low ch=0 moving=nan\n", "group g low ch=0 quiet=2 moving=1\n",
+      "group g low ch=0 scale=0\n", "group g low ch=0 raw=2\n",
+      "stop min_groups=0 require_raw=0\n", "stop deadline_s=inf\n", "stop window_s=nan\n",
+      "stop window_s=2 deadline_s=1\n"};
+  for (const char* b : bad) EXPECT_THROW(parse_config(b), std::runtime_error) << b;
+}
+
+TEST(Config, FrozenStudyConfigsStillParse) {
+  int n = 0;
+  for (const auto& e : std::filesystem::directory_iterator(HELIX_STUDY_CFG_DIR)) {
+    if (e.path().extension() != ".cfg") continue;
+    EXPECT_NO_THROW(load_config(e.path().string())) << e.path();
+    ++n;
+  }
+  EXPECT_GE(n, 10);
+  EXPECT_NO_THROW(load_config(HELIX_GO2_CFG));
+}
+
+// A sender that repeats StopMove (a stop hold does) must still get a verdict.
+TEST(StopVerifier, RepeatedStopCommandsStillResolve) {
+  for (const bool moving : {true, false}) {
+    auto sv = make_sv();
+    StopResult r;
+    bool resolved = false;
+    for (int i = 0; i < 500 && !resolved; ++i) {
+      const double t = i * 0.01, a = moving ? 1.0 : 0.0, sgn = (i % 2) ? 1.0 : -1.0;
+      if (t >= 1.0 && i % 10 == 0) sv.command(t);  // 10 Hz
+      sv.on_sample("est", S(t, {a}));
+      sv.on_sample("enc", S(t, {sgn * a}));
+      sv.on_sample("imu", S(t, {sgn * a}));
+      resolved = sv.tick(t, r);
+    }
+    ASSERT_TRUE(resolved) << "moving=" << moving;
+    EXPECT_EQ(r.verdict, moving ? Verdict::kFailed : Verdict::kVerified);
+    EXPECT_NEAR(r.t_cmd, 1.0, 1e-9);
+    EXPECT_LE(r.t, 3.0 + 0.011);
+  }
+}
+
+// Producer clock step back: the stamp check raises (and stays raised until the stamp catches up),
+// and the checks that use receive time still see a stream that dies. Nothing is muted.
+TEST(Monitor, ProducerClockStepBackIsLoudAndMutesNothing) {
+  auto c = parse_config("rate imu min_hz=50 max_hz=200 timeout_s=0.1\nstamp imu stall_s=0.05\n");
+  std::vector<Event> ev;
+  double t = 0;
+  for (int i = 0; i < 300; ++i, t += 0.01) {
+    Sample s = S(t, {double(i)});
+    s.stamp = 1000 + t - (t >= 2.0 ? 300.0 : 0.0);
+    c->monitor.on_sample("imu", s, ev);
+  }
+  ASSERT_EQ(ev.size(), 1u);
+  EXPECT_EQ(ev[0].check, "stamp");
+  EXPECT_TRUE(ev[0].raised);
+  EXPECT_NEAR(ev[0].t, 2.05, 0.02);
+  ev.clear();
+  c->monitor.tick(t + 0.2, ev);
+  ASSERT_EQ(ev.size(), 1u);
+  EXPECT_EQ(ev[0].check, "rate");
 }

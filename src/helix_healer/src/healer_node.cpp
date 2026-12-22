@@ -3,8 +3,9 @@
 //
 // Threads: the executor thread owns topic state and the Policy. Repairs run in job
 // threads that touch only the managed-process table (under mu_) and the Supervisor.
-// The healer never publishes motion commands; its only outputs are /helix/mode,
-// /helix/heal_events, /diagnostics and its own logs.
+// The healer never publishes motion commands; its only outputs are /helix/mode, /helix/stop,
+// /helix/heal_events, /diagnostics and its own logs. How a stop reaches a robot, and what happens
+// to it when any process dies, is in docs/v3/command_safety.md.
 #include <ament_index_cpp/get_package_prefix.hpp>
 #include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <helix_msgs/msg/heal_event.hpp>
@@ -14,8 +15,10 @@
 #include <lifecycle_msgs/msg/transition.hpp>
 #include <lifecycle_msgs/srv/change_state.hpp>
 #include <lifecycle_msgs/srv/get_state.hpp>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rcl_interfaces/msg/parameter_event.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <std_msgs/msg/bool.hpp>
 #include <std_msgs/msg/string.hpp>
 
 #include <signal.h>
@@ -26,6 +29,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -40,6 +44,7 @@
 #include <vector>
 
 #include "helix_healer/agent.hpp"
+#include "helix_healer/mode.hpp"
 #include "helix_healer/policy.hpp"
 #include "helix_healer/process.hpp"
 #include "helix_healer/spec.hpp"
@@ -126,7 +131,21 @@ std::string log_tail(const std::string& path, std::streamoff bytes = 1200) {
   return s;
 }
 
+// True for a serialized geometry_msgs/Twist (4-byte header, 6 doubles) that asks for motion. NaN counts.
+bool twist_moves(const rclcpp::SerializedMessage& m) {
+  const auto& b = m.get_rcl_serialized_message();
+  if (b.buffer_length < 4 + 6 * sizeof(double)) return true;  // not what it claims to be: assume the worst
+  double v[6];
+  std::memcpy(v, b.buffer + 4, sizeof v);
+  return std::any_of(v, v + 6, [](double x) { return x != 0.0; });
+}
+
 using ParamMap = std::map<std::string, rcl_interfaces::msg::ParameterValue>;
+constexpr double kStopHz = 10.0;    // /helix/stop heartbeat; a consumer should time out at 0.5 s
+constexpr double kBeatLateS = 0.5;
+constexpr double kStopEffectS = 0.5; // a stop must have silenced or zeroed every command topic by then
+constexpr double kResettleS = 2.0;  // a healer frozen for longer than this rediscovers the graph
+constexpr double kConflictS = 30.0;  // two endpoints of allowed owners for longer than a dead one lingers in DDS
 constexpr double kLkgHoldS = 5.0;  // health required past a snapshot before it becomes last-known-good
 
 struct TopicState {
@@ -281,22 +300,23 @@ struct Result {
 class Healer : public rclcpp::Node {
  public:
   Healer() : Node("helix_healer"), t0_(std::chrono::steady_clock::now()) {
-    const auto spec_path = declare_parameter<std::string>("spec", "");
-    const auto policy_name = declare_parameter<std::string>("policy", "helix");
-    const auto event_log = declare_parameter<std::string>("event_log", "");
-    const auto snap_log = declare_parameter<std::string>("snapshot_log", "");
-    log_dir_ = declare_parameter<std::string>("log_dir", "");
+    const auto spec_path = fixed<std::string>("spec", "");
+    const auto policy_name = fixed<std::string>("policy", "helix");
+    const auto event_log = fixed<std::string>("event_log", "");
+    const auto snap_log = fixed<std::string>("snapshot_log", "");
+    log_dir_ = fixed<std::string>("log_dir", "");
     if (spec_path.empty()) throw std::runtime_error("parameter 'spec' is required");
     spec_ = hh::load_spec(spec_path);
     policy_ = std::make_unique<hh::Policy>(hh::policy_kind(policy_name), spec_);
     agent_ = policy_->kind() == hh::PolicyKind::Agent;
-    const auto ranker_name = declare_parameter<std::string>("agent_ranker", "rule");
-    const auto ranker_arg = declare_parameter<std::string>("agent_arg", "");
-    const auto ranker_seed = declare_parameter<int64_t>("agent_seed", 0);
+    clock_.set_max_gap(std::max(0.1, 3.0 / spec_.p.tick_hz));
+    const auto ranker_name = fixed<std::string>("agent_ranker", "rule");
+    const auto ranker_arg = fixed<std::string>("agent_arg", "");
+    const auto ranker_seed = fixed<int64_t>("agent_seed", 0);
     // Health a config or parameter snapshot needs before it becomes last-known-good (the commit
     // window). The default is the v3 agent's value; the TXN study varies it.
-    lkg_hold_s_ = declare_parameter<double>("agent_lkg_hold_s", kLkgHoldS);
-    if (!(lkg_hold_s_ > 0)) throw std::runtime_error("agent_lkg_hold_s must be > 0");
+    lkg_hold_s_ = fixed<double>("agent_lkg_hold_s", kLkgHoldS);
+    in_range("agent_lkg_hold_s", lkg_hold_s_, 0.01, 86400);
     if (agent_) {
       ranker_ = hh::make_ranker(ranker_name, ranker_arg, static_cast<uint64_t>(ranker_seed));
       const bool two = ranker_name == "txn2" || ranker_name == "gen" || ranker_name == "dtx";
@@ -307,18 +327,27 @@ class Healer : public rclcpp::Node {
     // dtx ranker: a verification sample passes when every declared output rate over the window is at
     // least ratio x its contract (spec hz). Samples start one window after spawn and need every
     // managed upstream stable for one window; min samples of one kind decide the verdict.
-    dtx_ratio_ = declare_parameter<double>("agent_dtx_ratio", 0.85);
-    dtx_window_s_ = declare_parameter<double>("agent_dtx_window_s", 3.0);
-    dtx_min_ = static_cast<int>(declare_parameter<int64_t>("agent_dtx_min_samples", 3));
-    if (!(dtx_ratio_ > 0) || !(dtx_window_s_ > 0) || dtx_window_s_ > 10.0 || dtx_min_ < 1)
-      throw std::runtime_error("agent_dtx_ratio > 0, 0 < agent_dtx_window_s <= 10, agent_dtx_min_samples >= 1");
+    dtx_ratio_ = fixed<double>("agent_dtx_ratio", 0.85);
+    dtx_window_s_ = fixed<double>("agent_dtx_window_s", 3.0);
+    const auto dtx_min = fixed<int64_t>("agent_dtx_min_samples", 3);
+    in_range("agent_dtx_ratio", dtx_ratio_, 0.01, 10);
+    in_range("agent_dtx_window_s", dtx_window_s_, 0.1, 10);
+    in_range("agent_dtx_min_samples", static_cast<double>(dtx_min), 1, 1e6);
+    dtx_min_ = static_cast<int>(dtx_min);
     // gen ranker: health a committed generation needs before it is trusted (no longer on probation).
-    gen_probation_s_ = declare_parameter<double>("agent_gen_probation_s", 30.0);
+    gen_probation_s_ = fixed<double>("agent_gen_probation_s", 30.0);
     // observe_only: no node may be acted on, whatever its spec says (act=0 for every node).
-    observe_only_ = declare_parameter<bool>("observe_only", false);
-    if (!(gen_probation_s_ > 0)) throw std::runtime_error("agent_gen_probation_s must be > 0");
+    observe_only_ = fixed<bool>("observe_only", false);
+    in_range("agent_gen_probation_s", gen_probation_s_, 0.01, 86400);
     // gen ranker: directory of deploy acknowledgements (<node>.ack); empty = no acks are read.
-    gen_ack_dir_ = declare_parameter<std::string>("agent_gen_ack_dir", "");
+    gen_ack_dir_ = fixed<std::string>("agent_gen_ack_dir", "");
+    // Where a latched stop is kept so that a healer restart does not clear it. Empty = not kept.
+    const auto latch_file = fixed<std::string>("stop_latch_file", "");
+    bool acts = false;
+    for (const auto& ns : spec_.nodes) acts = acts || (!observe_only_ && ns.act);
+    mode_ = std::make_unique<hh::Mode>(!acts || policy_->kind() == hh::PolicyKind::None, latch_file);
+    if (!mode_->observing() && latch_file.empty())
+      RCLCPP_WARN(get_logger(), "stop_latch_file is empty: a SAFE_STOP will not survive a restart of this node");
     if (!log_dir_.empty()) std::filesystem::create_directories(log_dir_);
     if (!event_log.empty()) {
       events_.open(event_log, std::ios::out | std::ios::trunc);
@@ -334,7 +363,12 @@ class Healer : public rclcpp::Node {
     mode_pub_ = create_publisher<std_msgs::msg::String>("/helix/mode", latched);
     ev_pub_ = create_publisher<helix_msgs::msg::HealEvent>("/helix/heal_events", rclcpp::QoS(50).reliable());
     diag_pub_ = create_publisher<diagnostic_msgs::msg::DiagnosticArray>("/diagnostics", 10);
-    publish_mode("OK");
+    // An observing healer has no say over the robot, so it does not create the stop topic at all.
+    if (!mode_->observing()) stop_pub_ = create_publisher<std_msgs::msg::Bool>("/helix/stop", latched);
+    publish_mode();
+    if (mode_->stopped())
+      RCLCPP_ERROR(get_logger(), "%s is still latched from %s. To release it: stop this node, remove the cause, delete the "
+                   "file, start again", mode_->text().c_str(), latch_file.c_str());
 
     for (const auto& ns : spec_.nodes) {
       Managed m;
@@ -386,12 +420,27 @@ class Healer : public rclcpp::Node {
     graph_ = create_wall_timer(500ms, [this] { refresh_graph(); });
     res_ = create_wall_timer(std::chrono::duration<double>(p.resource_period_s), [this] { sample_resources(); });
     diag_ = create_wall_timer(1s, [this] { publish_diagnostics(); });
+    beat_ = create_wall_timer(std::chrono::duration<double>(1.0 / kStopHz), [this] { publish_mode(); });
+    effect_ = create_wall_timer(100ms, [this] { check_stop_effect(); });
+    // Cyclone DDS waits on a wall-clock deadline, so after a wall-clock step back the executor sleeps
+    // until the clock has caught up, and the detector and the stop heartbeat sleep with it. This
+    // thread keeps its own monotonic time and wakes an executor that has missed its ticks.
+    wake_ = std::jthread([this, late = std::chrono::duration<double>(std::max(0.1, 3.0 / p.tick_hz))](std::stop_token st) {
+      while (!st.stop_requested()) {
+        std::this_thread::sleep_for(50ms);
+        watch_beat();
+        if (rclcpp::ok() && std::chrono::steady_clock::now() - last_tick_.load() > late)
+          get_node_base_interface()->get_default_callback_group()->trigger_notify_guard_condition();
+      }
+    });
     RCLCPP_INFO(get_logger(), "helix_healer: policy=%s%s%s, %zu managed nodes%s%s", policy_name.c_str(),
                 agent_ ? " ranker=" : "", agent_ ? ranker_->name() : "", nodes_.size(),
                 gen_ack_dir_.empty() ? "" : ", acks from ", gen_ack_dir_.c_str());
   }
 
   ~Healer() override {
+    wake_.request_stop();
+    wake_.join();
     stopping_ = true;
     for (auto& j : jobs_) j.th.join();
     jobs_.clear();
@@ -405,7 +454,27 @@ class Healer : public rclcpp::Node {
     std::shared_ptr<std::atomic<bool>> done;
   };
 
-  double now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
+  // Every parameter is read once at startup, so it is read-only: a runtime `param set` fails with an
+  // error instead of being accepted and ignored.
+  template <class T>
+  T fixed(const std::string& name, const T& def) {
+    rcl_interfaces::msg::ParameterDescriptor d;
+    d.read_only = true;
+    return declare_parameter<T>(name, def, d);
+  }
+  static void in_range(const char* name, double v, double lo, double hi) {
+    if (std::isfinite(v) && v >= lo && v <= hi) return;
+    std::ostringstream m;
+    m << name << '=' << v << " must be a number in [" << lo << ", " << hi << ']';
+    throw std::runtime_error(m.str());
+  }
+
+  // Seconds since the healer started, without the time it was not running itself. Steady clock:
+  // wall-clock steps and /clock do not reach it.
+  double now() const {
+    return clock_.now(raw());
+  }
+  double raw() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
 
   static std::vector<std::string> resolve_exe(std::vector<std::string> a) {
     if (!a.empty() && a[0].size() > 1 && a[0][0] == '@') {
@@ -430,13 +499,86 @@ class Healer : public rclcpp::Node {
   }
 
   // ---------- events ----------
-  void publish_mode(const std::string& m) {
-    std_msgs::msg::String s;
-    s.data = m;
-    mode_pub_->publish(s);
+  // Called on every change and at kStopHz. The lock spans reading the state and publishing it, so a
+  // repair thread's stop can never be overtaken by an older "no stop".
+  void publish_mode() {
+    note_resume();
+    // The stop goes first and a failed publish does not end the process: the next beat tries again,
+    // and until one succeeds watch_beat() reports it from another thread and the consumer times out.
+    std::lock_guard lk(mode_mu_);
+    if (const auto why = mode_->refresh(); !why.empty()) RCLCPP_ERROR(get_logger(), "SAFE_STOP: %s", why.c_str());
+    try {
+      if (stop_pub_) {
+        std_msgs::msg::Bool b;
+        b.data = mode_->stop_asserted() || rival_stop_;
+        stop_pub_->publish(b);
+        last_beat_ = std::chrono::steady_clock::now();
+      }
+      if (const auto m = mode_->text(); m != last_mode_) {
+        std_msgs::msg::String s;
+        s.data = m;
+        mode_pub_->publish(s);
+        last_mode_ = m;
+      }
+    } catch (const std::exception& e) {
+      fprintf(stderr, "helix_healer: publishing the stop failed: %s\n", e.what());
+    }
   }
 
-  void emit(const hh::Event& e) {
+  // Runs on the wake thread, so it still works when the publishing thread is blocked. For the same
+  // reason it writes to stderr and the event file only, never through a publisher.
+  void watch_beat() {
+    if (!stop_pub_ || !rclcpp::ok()) return;
+    const double age = std::chrono::duration<double>(std::chrono::steady_clock::now() - last_beat_.load()).count();
+    const bool stalled = age > kBeatLateS;
+    if (stalled == beat_stalled_) return;
+    beat_stalled_ = stalled;
+    const std::string what = stalled ? "no /helix/stop heartbeat left this node for over 0.5 s; consumers must treat that as a stop"
+                                     : "the /helix/stop heartbeat is back";
+    fprintf(stderr, "helix_healer: %s\n", what.c_str());
+    log_event({now(), "helix_healer", stalled ? "heartbeat_stalled" : "heartbeat_ok", hh::Fault::None, hh::Action::None, 0, what});
+  }
+
+  void latch_stop(const std::string& what) {
+    const auto err = mode_->stop(what);
+    publish_mode();
+    if (!err.empty())
+      RCLCPP_ERROR(get_logger(), "cannot write stop_latch_file (%s): this stop will not survive a restart", err.c_str());
+    if (stop_pub_ && stop_pub_->get_subscription_count() == 0)
+      RCLCPP_ERROR(get_logger(), "SAFE_STOP for %s, but nothing subscribes to /helix/stop: no one will stop the robot",
+                   what.c_str());
+  }
+
+  // STARTING ends when every critical node HELIX is responsible for has been seen working: judged
+  // healthy past its startup grace, with every output at a known rate and published by the current
+  // process. Until then a restarted healer knows nothing, so it must not report OK.
+  void check_ready(double t) {
+    if (!mode_->starting()) return;
+    std::string wait;
+    {
+      std::lock_guard lk(mu_);
+      for (const auto& ns : spec_.nodes) {
+        if (!ns.autostart || !ns.critical || !ns.act) continue;
+        const Managed* m = &nodes_.at(ns.name);
+        while (m->retired && !m->spec.fallback.empty()) m = &nodes_.at(m->spec.fallback);
+        if (!proven(*m, t)) wait += (wait.empty() ? "" : ",") + ns.name;
+      }
+    }
+    if (wait.empty()) mode_->ready();
+    else mode_->waiting(wait);
+    publish_mode();
+  }
+
+  bool proven(const Managed& m, double t) {  // caller holds mu_; executor thread
+    if (!m.started || !m.alive || m.retired || !policy_->healthy(m.spec.name)) return false;
+    if (t - std::max(m.start_t, m.watch_t) < spec_.p.startup_grace_s) return false;
+    return std::all_of(m.spec.outputs.begin(), m.spec.outputs.end(), [&](const hh::OutputSpec& o) {
+      const auto& ts = topics_[o.topic];
+      return (o.hz > 0 || ts.learned_hz > 0) && ts.last > std::max(m.start_t, resume_t_.load());
+    });
+  }
+
+  void log_event(const hh::Event& e) {
     if (events_.is_open()) {
       std::lock_guard lk(log_mu_);
       events_ << std::fixed;
@@ -446,6 +588,10 @@ class Healer : public rclcpp::Node {
               << ",\"detail\":\"" << jesc(e.detail) << "\"}\n";
       events_.flush();
     }
+  }
+
+  void emit(const hh::Event& e) {
+    log_event(e);
     helix_msgs::msg::HealEvent m;
     m.t = e.t;
     m.node = e.node;
@@ -464,8 +610,22 @@ class Healer : public rclcpp::Node {
     emit({now(), node, kind, hh::Fault::None, hh::Action::None, 0, detail});
   }
 
+  // First thing in everything that may run first after a freeze: the freeze must be known before any
+  // queued message or heartbeat is handled. Consumers have timed out by kBeatLateS, and what HELIX
+  // knew is as old as the freeze, so "no stop" has to be earned again with fresh messages.
+  void note_resume() {
+    const double t = now();
+    std::lock_guard lk(resume_mu_);
+    if (clock_.freezes() == freezes_seen_) return;
+    freezes_seen_ = clock_.freezes();
+    resume_t_ = t;
+    mode_->lost();
+  }
+
   // ---------- observation ----------
   void on_msg(const std::string& topic) {
+    note_resume();
+    if (clock_.settling(raw())) return;  // it may have waited in the queue during a freeze
     auto& ts = topics_[topic];
     const double t = now();
     if (auto pr = producers_.find(topic); pr != producers_.end()) {
@@ -663,12 +823,97 @@ class Healer : public rclcpp::Node {
       }
     }
     own_.swap(own);
+    check_owners();
     try_attach();
     std::lock_guard lk(mu_);
     for (auto& [name, m] : nodes_) {
       for (const auto& u : ups[name]) m.upstream.insert(u);
       m.qos_incompat = incompat.count(name) > 0;
     }
+  }
+
+  // A stop that was sent is not a stop that worked. While HELIX asserts one, no declared command topic
+  // may carry motion: a mux without the lock, with the wrong priority or bypassed shows up here.
+  void check_stop_effect() {
+    if (!stop_pub_) return;
+    const double t = now();
+    const bool latched = mode_->stopped();
+    const bool on = mode_->stop_asserted() || rival_stop_;
+    for (auto& [topic, o] : owners_) {
+      if (!on) {
+        if (o.stop_since >= 0) o.heard = false;  // what counts is what was heard since this release
+        o.stop_since = -1;
+        continue;
+      }
+      if (latched && !o.latched) o.latched = true, o.stop_since = t, o.effect = Effect::Waiting;
+      if (o.stop_since < 0) o.stop_since = t, o.effect = Effect::Waiting;
+      const bool moving = o.last_motion > o.stop_since + kStopEffectS && t - o.last_motion < 1.0;
+      if (moving && o.effect != Effect::Ignored) {
+        o.effect = Effect::Ignored;
+        emit_simple("helix_healer", "stop_ignored", topic + " still carries motion while stop is asserted");
+        RCLCPP_ERROR(get_logger(), "STOP NOT EFFECTIVE: %s still carries motion while stop is asserted", topic.c_str());
+      } else if (!moving && o.effect != Effect::Quiet && o.sub && t - o.stop_since > 1.0 + kStopEffectS) {
+        o.effect = Effect::Quiet;
+        if (!latched && !o.warned) {
+        } else if (o.heard || o.warned) {
+          emit_simple("helix_healer", "stop_effective", "heard " + topic + " before the stop and no motion on it since");
+        } else {
+          emit_simple("helix_healer", "stop_unproven", "never heard " + topic + " before the stop, so its silence proves nothing");
+          RCLCPP_ERROR(get_logger(), "nothing was heard on %s before the stop: its silence proves nothing", topic.c_str());
+        }
+      }
+      o.warned = o.effect == Effect::Ignored;
+    }
+  }
+
+  // Reports anyone else publishing a command topic declared in the spec, and a second publisher of
+  // our own stop topic. HELIX cannot silence them; it can only make them visible.
+  void check_owners() {
+    const double t = now();
+    for (const auto& c : spec_.commands) {
+      const auto pubs = get_publishers_info_by_topic(c.topic);
+      std::set<std::string> rogue;
+      for (const auto& p : pubs) {
+        const std::string ns = p.node_namespace();
+        const std::string fqn = (ns.empty() || ns.back() != '/' ? ns + "/" : ns) + p.node_name();
+        if (!c.allows(fqn)) rogue.insert(fqn);
+      }
+      auto& st = owners_[c.topic];
+      if (stop_pub_ && !st.sub && !pubs.empty()) {
+        const std::string type = pubs.front().topic_type();
+        if (type == "geometry_msgs/msg/Twist") {
+          st.sub = create_generic_subscription(
+              c.topic, type, rclcpp::QoS(10).best_effort(), [this, &st](std::shared_ptr<rclcpp::SerializedMessage> m) {
+                note_resume();
+                if (clock_.settling(raw())) return;
+                if (st.stop_since < 0) st.heard = true;
+                if (twist_moves(*m)) st.last_motion = now();  // map nodes keep their address
+              });
+        } else if (!st.unreadable) {
+          st.unreadable = true;
+          RCLCPP_ERROR(get_logger(), "%s is a %s: HELIX cannot check that a stop takes effect there", c.topic.c_str(), type.c_str());
+        }
+      }
+      if (pubs.size() < 2) st.many_since = t;
+      std::string problem;
+      if (!rogue.empty()) {
+        problem = "unexpected publisher";
+        for (const auto& r : rogue) problem += " " + r;
+      } else if (t - st.many_since > kConflictS) {
+        problem = std::to_string(pubs.size()) + " publishers at once";
+      }
+      if (problem == st.problem) continue;
+      st.problem = problem;
+      emit_simple("helix_healer", problem.empty() ? "command_owner_ok" : "command_conflict", c.topic + " " + problem);
+      if (!problem.empty()) RCLCPP_ERROR(get_logger(), "command topic %s: %s", c.topic.c_str(), problem.c_str());
+    }
+    if (!stop_pub_) return;
+    const bool rival = count_publishers("/helix/stop") > 1;
+    if (rival == rival_stop_) return;
+    rival_stop_ = rival;  // two healers would alternate stop and no stop: assert it until one is left
+    publish_mode();
+    if (rival) RCLCPP_ERROR(get_logger(), "another node publishes /helix/stop: asserting stop until it is gone");
+    else RCLCPP_INFO(get_logger(), "this node is the only publisher of /helix/stop again");
   }
 
   void sample_resources() {
@@ -717,9 +962,45 @@ class Healer : public rclcpp::Node {
     }
   }
 
+  // Nothing here is timed by the wall clock, but the middleware may be: report a step, because on
+  // Cyclone DDS a step back freezes other nodes and DDS discovery until the clock catches up.
+  void check_wall_clock() {
+    using D = std::chrono::duration<double>;
+    const double off = D(std::chrono::system_clock::now().time_since_epoch()).count() -
+                       D(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const double step = off - wall_offset_;
+    wall_offset_ = off;
+    if (!ticked_ || std::abs(step) < 0.5) return;
+    char b[160];
+    snprintf(b, sizeof b, "wall clock stepped by %+.1f s%s", step,
+             step < 0 ? "; with Cyclone DDS, timers and discovery of running nodes can stall that long" : "");
+    emit_simple("helix_healer", "clock_step", b);
+    RCLCPP_ERROR(get_logger(), "%s", b);
+  }
+
   // ---------- main loop ----------
   void tick() {
+    last_tick_ = std::chrono::steady_clock::now();
+    note_resume();
     const double t = now();
+    if (const int n = clock_.freezes(); n != freezes_told_) {
+      freezes_told_ = n;
+      const double frozen = clock_.last_freeze_s();
+      if (ticked_) {
+        char b[96];
+        snprintf(b, sizeof b, "healer did not run for %.2f s; that time is not held against any node", frozen);
+        emit_simple("helix_healer", "paused", b);
+        // The middleware may have dropped readers or whole nodes meanwhile and needs time to find them
+        // again, so outputs get the startup grace once more. Exits are still seen at once. Short stalls
+        // do not count, or a host that stutters would keep the outputs unjudged.
+        if (frozen >= kResettleS) {
+          std::lock_guard lk(mu_);
+          for (auto& [_, m] : nodes_) m.watch_t = t;
+        }
+      }
+    }
+    check_wall_clock();
+    ticked_ = true;
     // Reap. An exit only counts if it is the node's current process; kills we issue are not faults.
     for (const auto& ex : sup_.poll()) {
       std::string who;
@@ -745,6 +1026,8 @@ class Healer : public rclcpp::Node {
     }
     for (const auto& r : results) {
       if (!r.detail.empty() && !r.ok) emit_simple(r.node, "job_error", r.detail);
+      // The last resort itself failed (a throw included): whatever the reason, that is a stop.
+      if (r.action == hh::Action::Fallback && !r.ok) latch_stop(stop_text(r.node));
       policy_->on_result(r.node, r.action, r.ok, t);
     }
     std::erase_if(jobs_, [](Job& j) {
@@ -767,6 +1050,7 @@ class Healer : public rclcpp::Node {
       for (auto& [name, m] : nodes_)
         m.learn_ok = m.alive && t - std::max(m.start_t, m.watch_t) >= spec_.p.startup_grace_s && policy_->healthy(name);
     }
+    check_ready(t);
     if (agent_) maintain_lkg(t);
     if (snaps_.is_open() && (t - last_snap_ >= 0.25 || !out.decisions.empty())) {
       last_snap_ = t;
@@ -817,10 +1101,31 @@ class Healer : public rclcpp::Node {
       st.hardware_id = name;
       const std::string ph = policy_->phase(name);
       st.message = ph + (m.alive ? "" : " (down)");
-      st.level = ph == "normal" && m.alive ? diagnostic_msgs::msg::DiagnosticStatus::OK
+      st.level = ph == "ok" && m.alive ? diagnostic_msgs::msg::DiagnosticStatus::OK
                  : ph == "retired"        ? diagnostic_msgs::msg::DiagnosticStatus::ERROR
                                           : diagnostic_msgs::msg::DiagnosticStatus::WARN;
       a.status.push_back(st);
+    }
+    using Status = diagnostic_msgs::msg::DiagnosticStatus;
+    auto add = [&](const std::string& name, unsigned char level, const std::string& msg) {
+      Status st;
+      st.name = "helix_healer: " + name;
+      st.hardware_id = "helix_healer";
+      st.level = level;
+      st.message = msg;
+      a.status.push_back(st);
+    };
+    if (stop_pub_ && !mode_->persistent()) add("latch", Status::WARN, "stop_latch_file is empty: a restart of this node releases a stop");
+    add("mode", mode_->stopped() ? Status::ERROR : mode_->starting() ? Status::WARN : Status::OK, mode_->text());
+    for (const auto& [topic, st] : owners_)
+      add("command " + topic, st.problem.empty() && !st.warned ? Status::OK : Status::ERROR,
+          st.warned ? "stop not effective" : st.problem.empty() ? "one owner" : st.problem);
+    if (stop_pub_) {
+      const auto n = stop_pub_->get_subscription_count();
+      add("stop", rival_stop_ ? Status::ERROR : n == 0 ? Status::WARN : Status::OK,
+          rival_stop_ ? "another node publishes /helix/stop"
+          : n == 0    ? "nothing subscribes to /helix/stop"
+                      : std::to_string(n) + " subscriber(s)");
     }
     diag_pub_->publish(a);
   }
@@ -1522,6 +1827,7 @@ class Healer : public rclcpp::Node {
     }
     for (const auto& [name, pid] : gone) {
       policy_->forget(name);
+      if (may_act(name) && nodes_.at(name).spec.critical) mode_->lost();
       emit_simple(name, "released", pid > 0 ? "launcher exited; stopping our pid " + std::to_string(pid)
                                             : "launcher exited");
       if (pid > 0) {
@@ -1612,19 +1918,52 @@ class Healer : public rclcpp::Node {
     }
     if (backup.empty()) {
       // No replacement: stop supervising and ask the rest of the system to stop safely.
-      publish_mode("SAFE_STOP " + node);
+      latch_stop(node);
       return true;
     }
     kill(node);  // the backup takes over the same topics; two publishers would mask a failure
     const bool ok = spawn_and_bring_up(backup, true);
-    publish_mode((ok ? "DEGRADED " : "SAFE_STOP ") + node + "->" + backup);
-    return ok;
+    if (!ok) return false;  // tick() latches the stop
+    mode_->degraded(node + "->" + backup);
+    publish_mode();
+    return true;
+  }
+
+  std::string stop_text(const std::string& node) const {
+    const auto& b = nodes_.at(node).spec.fallback;
+    return b.empty() ? node : node + "->" + b;
   }
 
   // ---------- members ----------
   std::chrono::steady_clock::time_point t0_;
   hh::Spec spec_;
   std::unique_ptr<hh::Policy> policy_;
+  std::unique_ptr<hh::Mode> mode_;
+  std::mutex mode_mu_;  // guards last_mode_ and the order of mode and stop messages
+  std::string last_mode_;
+  std::atomic<bool> rival_stop_{false};
+  enum class Effect { Waiting, Ignored, Quiet };
+  struct Owner {
+    std::string problem;
+    double many_since = 0;
+    rclcpp::GenericSubscription::SharedPtr sub;
+    bool unreadable = false, warned = false, latched = false;
+    bool heard = false;  // a message came through while the stop was not asserted
+    double last_motion = -1e18, stop_since = -1;
+    Effect effect = Effect::Waiting;
+  };
+  std::map<std::string, Owner> owners_;  // executor thread only
+  mutable hh::PauseClock clock_{0.5};    // gap set from tick_hz in the constructor
+  std::mutex resume_mu_;                 // note_resume() runs on repair threads too
+  int freezes_seen_ = 0;                 // guarded by resume_mu_
+  int freezes_told_ = 0;                 // executor thread only
+  std::atomic<std::chrono::steady_clock::time_point> last_tick_{std::chrono::steady_clock::now()};
+  std::atomic<std::chrono::steady_clock::time_point> last_beat_{std::chrono::steady_clock::now()};  // last published stop
+  bool beat_stalled_ = false;  // wake thread only
+  std::jthread wake_;
+  std::atomic<double> resume_t_{-1e18};
+  double wall_offset_ = 0;  // wall minus steady clock at the last tick
+  bool ticked_ = false;
   std::string log_dir_;
   std::ofstream events_, snaps_;
   std::mutex log_mu_;
@@ -1683,9 +2022,10 @@ class Healer : public rclcpp::Node {
   rclcpp::Subscription<rcl_interfaces::msg::ParameterEvent>::SharedPtr param_sub_;
 
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr mode_pub_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr stop_pub_;
   rclcpp::Publisher<helix_msgs::msg::HealEvent>::SharedPtr ev_pub_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diag_pub_;
-  rclcpp::TimerBase::SharedPtr tick_, graph_, res_, diag_;
+  rclcpp::TimerBase::SharedPtr tick_, graph_, res_, diag_, beat_, effect_;
 };
 
 int main(int argc, char** argv) {

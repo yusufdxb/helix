@@ -19,6 +19,8 @@ def generate_launch_description():
         DeclareLaunchArgument("log_dir", default_value=""),
         # true: HELIX diagnoses and logs "observe" events but acts on no node (docs/go2/observe.md).
         DeclareLaunchArgument("observe_only", default_value="false"),
+        # A latched SAFE_STOP is kept here across healer restarts. Release: stop HELIX, delete the file.
+        DeclareLaunchArgument("stop_latch_file", default_value=os.path.expanduser("~/.ros/helix_stop.latch")),
         Node(
             package="helix_healer",
             executable="helix_healer_node",
@@ -29,6 +31,7 @@ def generate_launch_description():
                 "policy": LaunchConfiguration("policy"),
                 "event_log": LaunchConfiguration("event_log"),
                 "log_dir": LaunchConfiguration("log_dir"),
+                "stop_latch_file": LaunchConfiguration("stop_latch_file"),
                 "observe_only": ParameterValue(LaunchConfiguration("observe_only"), value_type=bool),
             }],
         ),

@@ -45,8 +45,12 @@ These need no extra block:
   ones.
 - A parameter rollback runs only after a `ParamRestore` was performed, and that is blocked.
 
+A healer that may act on no node publishes `OBSERVE` on `/helix/mode` and does not create `/helix/stop`
+([command_safety.md](../v3/command_safety.md)).
+
 ## Fail-closed checks
 
+- A `fallback=` node with `act=0` is refused, because the hand-over would start it.
 - The healer refuses to start (exception at construction) if an observe-only node would be
   spawned by HELIX: `act=0` or `observe_only` with `autostart=1` and no `attach=`. An observe-only
   node must be started by someone else and adopted.
