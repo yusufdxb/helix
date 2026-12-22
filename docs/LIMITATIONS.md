@@ -43,11 +43,15 @@ readings. The first real rates are then compared with a baseline of only two or
 three values, which completes the anomaly. DIAGNOSE releases the hold after 3 s
 without a fault.
 
-This is the safe direction, but it is false. It was seen with FastDDS and a busy
-CPU: in 8 of 44 starts with normal timing, and in 15 of 28 when the source came 1.7 s
-late. CycloneDDS showed it in none of 16 starts
-([`results/startup_false_stop.json`](../results/startup_false_stop.json)). Start the
-sources before HELIX to make it less likely.
+This is the safe direction, but it is false. Starts with a STOP, on one busy CPU
+([`results/startup_false_stop.json`](../results/startup_false_stop.json)):
+
+| | FastDDS | CycloneDDS |
+|---|---|---|
+| Source started just before the rate monitor | 8 of 44 | 0 of 12 |
+| Source started 1.7 s after it | 14 of 28 | 0 of 4 |
+
+Start the sources before HELIX to make it less likely.
 
 ## Frozen Processes
 
@@ -70,7 +74,8 @@ but gaps remain:
   messages after the resume, including `not_running`, can be lost.
 - While pauses keep coming, no rate is known, so a source that slows down goes
   unnoticed. One that dies is still noticed, but later: after 8 s under CycloneDDS
-  and 16 s under FastDDS, with a 0.3 s stall every 3 s.
+  and 16 s under FastDDS, with a 0.3 s stall every 3 s. `test_two_clocks.py` allows
+  12 s and 25 s, so it would not notice FastDDS getting slower within that.
 - `json_state_parser` and the context buffer report that they were frozen, but
   repeat their last values without marking them old. `twist_mux` and the explainer
   do not notice a freeze.
@@ -102,8 +107,8 @@ CycloneDDS, the robot's RMW, waits on the wall clock in two places.
   HELIX's Python nodes wake themselves. The C++ anomaly detector does not: it
   wakes on every metric, but its heartbeat can pause if no metrics arrive.
 - **CycloneDDS's own threads** stop for about the size of the step. Processes can
-  then lose each other for about 6 s. That starts about 6.5 s plus the size of the
-  step after it.
+  then lose each other for about 6 s. That starts about 1 to 7 s plus the size of the
+  step after it, depending on when the processes were started.
 
 The second was measured with real clock steps in a virtual machine, with plain ROS 2
 publishers and subscribers and no HELIX code
@@ -115,6 +120,10 @@ publishers and subscribers and no HELIX code
 | 3 s | 1 of 8 |
 | 5, 12, 30, 60 s | 32 of 32 |
 | 30, 55 s, with a 60 s lease | 0 of 16 |
+
+These pairs were all started together. With staggered starts, a review of this work saw
+3 of 4 pairs lose each other at 3 s, and one pair survive a step of 5 s. So a loss is
+possible from 3 s on, likely from 5 s, and not certain.
 
 **HELIX does not prevent this.** Stop commands can be lost in that time, although
 RECOVER keeps publishing, and a healthy sensor can look dead. Do not step the clock
