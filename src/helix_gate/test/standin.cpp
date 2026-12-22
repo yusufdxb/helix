@@ -1,13 +1,18 @@
 // Stand-ins for the processes around the gate, for tests and the fault matrix. No robot, no driver code.
 //   gate_standin nav TOPIC VX LOG     20 Hz Twist. SIGUSR1: zero, SIGUSR2: VX. Starts at zero, or moving if VX_NOW=1
-//   gate_standin sup LOG [stop]       /helix/stop as helix_healer sends it. SIGUSR1: stop, SIGUSR2: no stop
+//   gate_standin sup TOPIC LOG [stop] /helix/stop as helix_healer sends it. SIGUSR1: stop, SIGUSR2: no stop,
+//                                     SIGHUP: alive but inactive, sends nothing
 //   gate_standin recover TOPIC LOG    zeros at 20 Hz while stopped (HELIX on main). Same signals; forgets on restart
 //   gate_standin replay TOPIC VX HZ N N old commands, HZ=0: all at once
+//   gate_standin relay twist|bool IN OUT  passes messages on. SIGUSR1: keeps them back, SIGUSR2: delivers all of
+//                                     them at once and goes on, SIGHUP: loses them
+//   gate_standin listen TOPIC         one more subscriber, such as a recorder
 //   gate_standin driver TOPIC LOG     logs what a driver receives, and the gate's state
 // Every Twist carries its send time (CLOCK_BOOTTIME, s) in linear.z and its process id in angular.x, so the
 // receiver can tell the age and origin of the command it acts on. Zeros of the gate carry neither.
 #include <csignal>
 #include <cstdio>
+#include <vector>
 
 #include "geometry_msgs/msg/twist.hpp"
 #include "helix_gate/ros.hpp"
@@ -19,11 +24,27 @@ using helix_gate::boot_ns;
 
 static volatile std::sig_atomic_t g_sig = 0;
 
+template <class M>
+static void relay(rclcpp::Node& n, const std::string& in, const std::string& out) {
+  auto p = n.create_publisher<M>(out, rclcpp::QoS(200).reliable().transient_local());
+  auto s = n.create_subscription<M>(in, rclcpp::QoS(200).reliable(), [](typename M::ConstSharedPtr) {});
+  rclcpp::MessageInfo info;
+  std::vector<M> kept;
+  for (helix_gate::Pace pace(500); rclcpp::ok(); pace.wait()) {
+    for (M m; s->take(m, info);)
+      if (g_sig != 3) kept.push_back(m);
+    if (g_sig == 1) continue;
+    for (const auto& m : kept) p->publish(m);
+    kept.clear();
+  }
+}
+
 int main(int argc, char** argv) {
   const std::string role = argc > 1 ? argv[1] : "";
   const auto arg = [&](int i) { return std::string(argc > i ? argv[i] : ""); };
   std::signal(SIGUSR1, [](int) { g_sig = 1; });
   std::signal(SIGUSR2, [](int) { g_sig = 2; });
+  std::signal(SIGHUP, [](int) { g_sig = 3; });
   rclcpp::init(1, argv);
   auto n = std::make_shared<rclcpp::Node>("standin_" + role, helix_gate::fixed_options());
   const auto open_log = [&](const std::string& p) {
@@ -49,10 +70,11 @@ int main(int argc, char** argv) {
       if (log) std::fprintf(log, "%.6f %g\n", t.linear.z, t.linear.x);
     }
   } else if (role == "sup") {
-    FILE* log = open_log(arg(2));
-    auto p = n->create_publisher<std_msgs::msg::Bool>("/helix/stop", rclcpp::QoS(1).reliable().transient_local());
-    g_sig = arg(3) == "stop" ? 1 : 2;
+    FILE* log = open_log(arg(3));
+    auto p = n->create_publisher<std_msgs::msg::Bool>(arg(2), rclcpp::QoS(1).reliable().transient_local());
+    g_sig = arg(4) == "stop" ? 1 : 2;
     for (helix_gate::Pace pace(10); rclcpp::ok(); pace.wait()) {
+      if (g_sig == 3) continue;
       std_msgs::msg::Bool b;
       b.data = g_sig == 1;
       p->publish(b);
@@ -80,6 +102,12 @@ int main(int argc, char** argv) {
       if (hz > 0) pace.wait();
     }
     for (int i = 0; i < 30; ++i) wait.wait();
+  } else if (role == "relay") {
+    if (arg(2) == "bool") relay<std_msgs::msg::Bool>(*n, arg(3), arg(4));
+    else relay<Twist>(*n, arg(3), arg(4));
+  } else if (role == "listen") {
+    auto s = n->create_subscription<Twist>(arg(2), 10, [](Twist::ConstSharedPtr) {});
+    for (helix_gate::Pace pace(20); rclcpp::ok();) pace.wait();
   } else if (role == "driver") {
     FILE* log = open_log(arg(3));
     if (!log) return 2;

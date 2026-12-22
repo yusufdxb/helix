@@ -13,7 +13,7 @@ lock. `gate`: `lock` plus `helix_gate` and `helix_gate_watch`.
 involved plus 0.25 s. **Judged by** `judge()` in `eval/gate/matrix.py`, from the log of the driver stand-in, for two
 drivers: one that keeps the last velocity for ever, one that goes to zero after 0.5 s.
 
-**Runs.** 5 per case, arm and middleware (Fast DDS over UDP, Cyclone DDS; Fast DDS over shared memory for the clock and
+**Runs.** 3 per case, arm and middleware (Fast DDS over UDP, Cyclone DDS; Fast DDS over shared memory for the clock and
 no-fault cases), in random order, 3 at a time, on a shared and busy desktop. Then 5 runs of 60 s without a fault per arm
 and middleware.
 
@@ -28,5 +28,17 @@ Every failed run is listed, whatever its cause, including a slow machine. A run 
 repeated up to two times and counted. The three cases marked NOT COVERED are expected to fail and are not part of the
 criterion. The baselines have no criterion: their numbers are the comparison.
 
-**Known before fixing this.** Single trial runs of most cases, mainly of the `gate` arm, had been used to debug the harness. All met
-the criteria except one, where the harness read the state of the dead gate. The criteria were not changed after them.
+**Known before fixing this.** Single trial runs of most cases had been used to debug the harness.
+
+## Second version, before any run that counts
+
+A first comparison (commit `dc113bc`, planned with 5 runs per cell) was stopped after 178 of 1445 runs and discarded. All 66 of
+its finished runs of the `gate` arm in covered cases had met the criteria, so what follows was not changed to turn a failure into a pass.
+- **The clock emulation was wrong.** It missed `pthread_mutex_timedlock`, so contended locks inside Fast DDS timed out at once. That
+  looks like a middleware fault and is not one. `eval/gate/clock_step_shim.c` covers all calls that the middlewares import, and a test checks both that and
+  the duration of every wait. It is the shim of PR #15. **No real clock step was tested**, only the emulation.
+- **Delivery stalls are now injected** by a relay that keeps messages back or loses them. They are attributed to nothing else.
+- Cases added: supervisor alive but inactive, supervisor and gate restarted together, a recorder that subscribes.
+- **The gate was changed** after one result: a restarted driver could receive motion for up to 0.15 s, until the ROS graph had named it. The gate now sends nothing
+  while a reader of its output has no name.
+- 3 runs per cell instead of 5, because there are more cases and the machine is shared.

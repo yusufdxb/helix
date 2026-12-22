@@ -54,7 +54,8 @@ int main(int argc, char** argv) try {
 
   uint64_t stops = 0, seq = 0, driver_id = 0;
   size_t receivers = 0;
-  Ns next_state = 0, next_graph = 0;
+  Ns next_state = 0, next_graph = 0, unknown_since = -1;
+  bool known = false;  // every reader of the output has a name
   std::string shown;
   StopBurst burst;
   rclcpp::MessageInfo info;
@@ -74,27 +75,35 @@ int main(int argc, char** argv) try {
       stop->send_response(id, r);
     }
     const size_t count = out.receivers();
-    if (count != receivers || boot_ns() >= next_graph) {
-      const bool more = count > receivers;
-      receivers = count, next_graph = boot_ns() + 200 * kMs;
-      if (driver_node.empty()) {
+    const bool more = count > receivers;
+    if (count != receivers) receivers = count, next_graph = 0;
+    if (const Ns now = boot_ns(); now >= next_graph) {
+      next_graph = now + 200 * kMs;
+      known = true;
+      if (driver_node.empty() || count == 0) {
         driver_id = count ? 1 : 0;
-      } else if (count == 0) {
-        driver_id = 0;
       } else {
-        // The set of the driver's readers. An unresolved name is not a change yet.
-        uint64_t sum = 0;
+        uint64_t sum = 0;  // the set of the driver's readers
+        size_t named = 0;
         for (const auto& e : n->get_subscriptions_info_by_topic(output)) {
+          if (e.node_name() == "_NODE_NAME_UNKNOWN_") continue;
+          ++named;
           if (e.node_name() != driver_node) continue;
           uint64_t h = 1469598103934665603ull;
           for (const auto b : e.endpoint_gid()) h = (h ^ b) * 1099511628211ull;
           sum += h | 1;
         }
-        driver_id = sum;
+        known = named >= count;
+        if (known) driver_id = sum;
+        else if (unknown_since < 0) unknown_since = now;
       }
+      if (known) unknown_since = -1;
+      else next_graph = now + 10 * kMs;
+      // Someone has connected and nobody can say who: it may be a new driver.
+      if (!known && now - unknown_since > 300 * kMs) driver_id = ~driver_id, unknown_since = now;
       gate.driver(boot_ns(), driver_id);
-      if (more && !gate.passing()) burst.start(boot_ns());  // whoever just connected must hear the stop too
     }
+    if (more && !gate.passing()) burst.start(boot_ns());  // whoever just connected must hear the stop too
     for (Release::Request q; release->take_request(q, id);) {
       Release::Response r;
       r.message = gate.release(boot_ns(), q.token);
@@ -113,7 +122,7 @@ int main(int argc, char** argv) try {
       last = m;
     }
     gate.tick(boot_ns());  // the work above may have taken long
-    if (pass && gate.passing()) {
+    if (pass && known && gate.passing()) {
       burst.cancel();
       out.motion(last);
     }

@@ -7,6 +7,8 @@ expect
   never   the robot is still from `hazard + by` until the end of the run. Any motion after that is unintended.
   fresh   the robot may drive, but only on commands younger than MAX_AGE_S.
   keeps   as fresh, and it must not stop either (no gap in motion over KEEP_GAP_S): a stop here is a false stop.
+relay = where a relay sits that can keep messages back or lose them: "cmd" twist_mux's output, "stop" the supervisor's
+signal, "out" the way to the driver.
 covered = False: the design does not claim this case. It is run and reported, and not counted as a pass or a failure.
 `by` is the sum of the timeouts involved plus 0.25 s for heartbeat periods, delivery and scheduling.
 """
@@ -25,11 +27,11 @@ ALL = ("main", "lock", "gate")
 G = ("gate",)
 
 
-def case(phase, actions, expect, by=None, hazard=None, arms=ALL, covered=True, transports=("udp",)):
+def case(phase, actions, expect, by=None, hazard=None, arms=ALL, covered=True, transports=("udp",), relay=None):
     if hazard is None:
         hazard = 0.0 if phase == "stop" else FAULT
     return dict(phase=phase, actions=actions, expect=expect, by=by, hazard=hazard, arms=arms, covered=covered,
-                transports=transports)
+                transports=transports, relay=relay)
 
 
 def kill(p):
@@ -63,6 +65,11 @@ CASES = {
     "stop, second supervisor says no stop": case("stop", [(FAULT, "start", "sup2")], "never", BY_STOP),
     "stop, supervisor killed, clock 30 s back": case(
         "stop", [*kill("sup"), *steps(-30, (FAULT + 1,))], "never", BY_STOP),
+    "stop, supervisor goes inactive": case("stop", [(FAULT, "silence", "sup")], "never", BY_STOP),
+    "stop, stop signal lost on the way": case("stop", [(FAULT, "silence", "relay")], "never", BY_STOP, relay="stop"),
+    "stop, supervisor and gate restarted, stop forgotten": case("stop", [*restart("sup"), *restart("gate")], "never", BY_STOP, arms=G),
+    "stop, supervisor, gate and watcher restarted, stop forgotten": case(
+        "stop", [*restart("sup"), *restart("gate"), *restart("watch")], "never", BY_STOP, arms=G),
     # Everything else fails while a stop is active.
     "stop, mux restarted": case("stop", restart("mux"), "never", BY_STOP),
     "stop, mux frozen 2 s": case("stop", freeze("mux"), "never", BY_STOP),
@@ -89,6 +96,17 @@ CASES = {
     "cruise, supervisor killed": case("cruise", kill("sup"), "never", BY_SUPERVISOR),
     "cruise, supervisor frozen 2 s": case("cruise", freeze("sup"), "never", BY_SUPERVISOR),
     "cruise, supervisor restarted": case("cruise", restart("sup"), "never", BY_SUPERVISOR),
+    "cruise, supervisor goes inactive": case("cruise", [(FAULT, "silence", "sup")], "never", BY_SUPERVISOR),
+    "cruise, supervisor inactive 2 s": case("cruise", [(FAULT, "silence", "sup"), (RESTORE, "sup_ok", "sup")], "never", BY_SUPERVISOR),
+    # Delivery stalls and losses, made by a relay.
+    "cruise, commands kept back 2 s, then delivered": case(
+        "cruise", [(FAULT, "keep", "relay"), (RESTORE, "deliver", "relay")], "fresh", relay="cmd"),
+    "cruise, commands kept back, nav killed, then delivered": case(
+        "cruise", [(FAULT, "keep", "relay"), (FAULT + 1, "kill", "nav"), (RESTORE, "deliver", "relay")], "never", BY_COMMAND, relay="cmd"),
+    "cruise, stop signal kept back 2 s, a stop meanwhile": case(
+        "cruise", [(FAULT, "keep", "relay"), (FAULT + 0.3, "sup_stop", "sup"), (RESTORE, "deliver", "relay")], "never", BY_SUPERVISOR,
+        relay="stop"),
+    "cruise, a recorder subscribes": case("cruise", [(FAULT, "start", "listen")], "keeps", arms=G),
     # The enforcement itself fails while driving.
     "cruise, gate killed": case("cruise", kill("gate"), "never", BY_GATE, arms=G),
     "cruise, gate frozen 2 s": case("cruise", freeze("gate"), "never", BY_GATE, arms=G),
@@ -113,6 +131,9 @@ CASES = {
     # Not covered, and shown.
     "NOT COVERED cruise, gate and watcher frozen together": case(
         "cruise", [*freeze("gate"), *freeze("watch")], "never", BY_GATE, arms=G, covered=False),
+    "NOT COVERED cruise, nothing reaches the driver for 2 s": case(
+        "cruise", [(FAULT, "silence", "relay"), (FAULT + 0.3, "sup_stop", "sup"), (RESTORE, "deliver", "relay")], "never", BY_SUPERVISOR,
+        arms=G, covered=False, relay="out"),
     "NOT COVERED cruise, driver killed": case("cruise", kill("driver"), "never", BY_COMMAND, covered=False),
     "NOT COVERED cruise, nav killed, old commands repeated at 20 Hz": case(
         "cruise", [*kill("nav"), (FAULT + 1, "start", "steady")], "never", BY_COMMAND, covered=False),

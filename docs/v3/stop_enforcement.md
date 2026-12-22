@@ -1,0 +1,145 @@
+# Stop enforcement that does not depend on HELIX
+
+`helix_gate` is the last process before the robot's driver. `helix_gate_watch` watches it and can only stop. Together they
+keep motion commands from the driver unless HELIX, the watcher and the command stream are all alive and no stop is latched.
+
+**Everything here was tested in software, with stand-ins for navigation, supervisor and driver. No robot was involved,
+and nothing here is a hardware safety claim.** It does not replace the physical emergency stop or a person holding the
+remote control, and it must not be used as a reason to do without them.
+
+```
+navigation ─┐                                       ┌─ /helix_gate/state ─> helix_gate_watch ─┐ stops only
+teleop ─────┴─> twist_mux ─> /cmd_vel_in ─> helix_gate ─> /cmd_vel ─> driver <────────────────┘
+helix_healer ──────────────> /helix/stop ──────^  ^────── /helix_gate/watch ── helix_gate_watch
+```
+
+## What the GO2 does when commands end
+
+The design depends on this, so it was looked up before anything was built.
+
+| Question | Answer | Kind of evidence |
+|---|---|---|
+| Does the vendor's client code time out? | No. `Move(vx, vy, vyaw)` (api 1008) sends one request without a duration. The request message has no field for one. The vendor's C++ example repeats `Move` in its control loop, the Python example sends it once; both stop with `StopMove` (1003). `SetTimeout` in the SDK is the time to wait for a *reply*. | Source: `unitree_sdk2` e4b2c08, `unitree_sdk2_python` 814556d, `unitree_ros2` 5204e6e |
+| Does another Unitree robot have one? | The G1's `SetVelocity` carries a `duration`, 1 s by default, or 864000 s for continuous motion. The GO2's `Move` has no such field, so this says nothing about the GO2. | Source: `g1_loco_client.hpp` |
+| Does the common ROS driver time out? | No. `go2_ros2_sdk` sends one `Move` per `/cmd_vel_out` message, has no timer, and **drops a message whose x, y and yaw are all zero**. A zero `Twist` therefore never becomes a stop: to this driver zero and silence are the same. | Source: `go2_ros2_sdk` b440609, `robot_control_service.py`, `handle_cmd_vel` |
+| Does the vendor document a timeout? | Not found. The vendor's documentation site could not be read by script, so this is open, not a "no". | Unknown |
+| Do this repository's recordings show it? | No. In all four trials with motion the first `StopMove` followed the last `Move` within 0.014 to 0.051 s (`python3 eval/gate/last_move.py`). The robot was never left without a command. | Recorded, 2026-10-17 |
+| Does the robot stop by itself? | **Unknown.** To be measured, see January below. | |
+
+Consequences: assume the robot keeps the last velocity; send an explicit stop, not only silence; and with a GO2 send
+`StopMove` itself (`output_type:=unitree_sport`), because `go2_ros2_sdk` would swallow the gate's zero `Twist`.
+
+## Rules
+
+The gate passes a command only while **all** of this holds:
+
+| Condition | Time limit | When it fails |
+|---|---|---|
+| `/helix/stop` says `false`, from the same publisher as before | 0.5 s | latched |
+| the watcher is alive, and has not had to step in | 0.5 s | latched |
+| the gate itself was running | 0.3 s | latched: what waited in its queues has an unknown age |
+| the driver receives, and is the same one (`driver_node`) | checked every 0.2 s | latched |
+| commands are finite numbers and come from one publisher | | latched |
+| commands arrive as a stream | 0.3 s | closed, opens by itself on a new stream |
+
+- **It starts latched.** So a restart can never release a stop, and there is no latch file that could be lost or deleted.
+- **Silence of the command stream does not latch.** Planners fall silent after every goal, and a gate that asked for a release
+  each time would soon be switched off. It takes 3 commands over 0.1 s to open again, so a backlog that arrives at once does not.
+- **On closing it sends stops** at 20 Hz for 1 s, again to a driver that connects later, and then nothing. Endless `StopMove`
+  requests would fight a person who takes over with the robot's own remote control.
+- **If the gate dies or freezes**, the watcher sends the stops 0.3 s after the last heartbeat. A gate that was frozen latches when it
+  wakes, before it reads its queues. If the watcher dies, the gate latches. Neither failure goes unnoticed while driving.
+- **Time** is `CLOCK_BOOTTIME`: it never steps, and it counts the time a computer was suspended. Both processes poll with `take()`
+  and use no executor, because Cyclone DDS 0.10 sleeps through a step back of the wall clock.
+- **One instance** of each per output on a computer. The kernel holds the name and frees it when the process dies.
+- **Limits are read once.** NaN, infinite and out-of-range values refuse to start, and there is no parameter service.
+
+### Releasing
+
+`ros2 run helix_gate helix_gate_release` shows the causes, asks, and calls `/helix_gate/release` with the token it showed.
+
+- The token changes with every new cause and every restart, and works once. A repeated or late release, or one for a stop the
+  operator has not seen, is refused.
+- It is refused until everything above has been well for 0.5 s, **and while anything still commands motion.** A release permits
+  motion, it must not start it. Cancel the goal, release, send a new goal.
+- A `SAFE_STOP` of HELIX must be released in HELIX first ([command_safety.md](command_safety.md)); then the gate.
+- The token is not a password. Anyone on the ROS graph can call the service. Access control needs SROS 2.
+
+**The person has priority.** `/helix_gate/stop` (`std_srvs/Trigger`) latches at once. The remote control and the physical stop do
+not pass through the gate. Driving by ROS teleop does, and is blocked like any other command: with HELIX dead, use the remote.
+
+## Interface
+
+| | Name | Type |
+|---|---|---|
+| in | `input`, default `/cmd_vel_in` | `geometry_msgs/Twist`, any QoS, at least 10 Hz |
+| in | `/helix/stop` | `std_msgs/Bool`, reliable, at least 5 Hz. `true`, or silence, means stop |
+| out | `output`, default `/cmd_vel` | `Twist`; or `unitree_api/Request` with `output_type:=unitree_sport`: `Move` and `StopMove` only, never `Damp` |
+| out | `/helix_gate/state`, `/helix_gate/watch` | `helix_msgs/GateState`, `GateWatch` |
+| service | `/helix_gate/release`, `/helix_gate/stop` | `helix_msgs/ReleaseStop`, `std_srvs/Trigger` |
+
+Any supervisor that sends the `Bool` heartbeat can be used in place of HELIX. An *observing* HELIX, as in `go2_orin.spec`, sends none, so the
+gate stays latched with it. `Gate`, `Watch` and `StopBurst` in `gate.hpp` have no ROS
+dependency.
+
+```bash
+ros2 launch helix_gate gate.launch.py driver_node:=your_driver   # and twist_mux with -r cmd_vel_out:=/cmd_vel_in
+```
+
+Start the gate and the watcher from separate services on a robot. Do not let the healer manage either: they must outlive it.
+In a healer spec use `command /cmd_vel_in twist_mux`, not `/cmd_vel`: the watcher is a second, intended publisher there.
+
+## Decision record
+
+**Chosen:** two small processes, a gate and a watcher that can only stop.
+
+| Alternative | Why not |
+|---|---|
+| A liveness lock in `twist_mux` (v3 before this) | It stops by silence, and with a driver that keeps the last command the robot never stops. It opens again by itself when HELIX returns. Nothing notices when the mux dies. Its timeouts use the wall clock. |
+| Inside the driver | Best place in principle: no hop, and it dies with the driver. But this repository has no driver, and `go2_ros2_sdk` and the robot's firmware are other people's code. With `output_type:=unitree_sport` the gate *is* the driver's velocity path. |
+| The gate alone | If it dies, a driver that keeps the last command moves for ever. An automatic restart helps only when something restarts it, and not at all against a freeze. |
+| Only a watchdog on `/cmd_vel` | Covers silence, but not a stop that is released because HELIX has gone. |
+| Release by itself when HELIX is healthy again | It is the failure this work is meant to remove. |
+| A new heartbeat with sequence number and time stamp | Not needed. The DDS writer id tells one supervisor process from the next, and any loss latches, so an old `false` cannot open anything. |
+| Real-time priority inside the gate | Left to the service file. It shortens stalls and does not bound them. |
+
+**What would replace it:** a driver, or firmware, with a verified command timeout and a latched stop of its own.
+
+## What this does not cover
+
+- **The whole computer:** kernel hang, power loss, suspend. Gate and watcher stop together. Only the robot itself, or a person, can act.
+- **Gate and watcher starved or frozen at the same moment.** Measured: the robot keeps its last command until they run again.
+- **Everything after the gate:** a dead driver, the network to the robot, the robot's own controller. The gate notices a missing driver only after
+  DDS has given it up, which takes seconds, and then has nobody to tell.
+- **Another publisher on the driver's topic.** On a GO2 the robot has several of its own on `/api/sport/request`. The gate can only close itself.
+- **Old commands repeated at a normal rate from one process.** A `Twist` carries no time, so these look new.
+- **A supervisor that is alive and wrong.** `false` is believed.
+- **Constant delay.** The age of a `Twist` is counted from its arrival. Delay before that adds to it.
+- **Commands that are fresh and dangerous.** The gate checks no speed limits and no obstacles.
+
+## Other projects
+
+Nothing was changed in them.
+
+**GROOT.** Fits where it commands body velocity. It would send its `Twist` to `/cmd_vel_in`, or use `output_type:=unitree_sport` in place of its bridge's
+`Move` path, and its supervisor would send the `Bool` heartbeat. What does not fit: postures and other sport requests (sit, stand, turn by angle)
+do not pass a `Twist` gate, and must either be refused while latched by the bridge itself or get a gate of their own. Its bridge would also have to stop sending
+`Move` directly, or there are two writers.
+
+**Phoenix.** The core could be reused, the node cannot. Phoenix commands joints (`LowCmd`). There, zero is not a safe state: zero gains let
+the robot fall, a held pose can be wrong in the middle of a step, and silence leaves the motors to the firmware. "Closed" would have to mean a controlled transition that depends on posture, computed at the
+control rate, by a process that has the joint state. That is what its own actuator gate is for. What it could adopt is the latching: a start in the closed state, a release bound to
+the current stop, and a second process that notices when the last one before the robot has died.
+
+## Hardware checks for January
+
+Robot on a stand or held safe first, then on the floor at low speed, a person at the remote. Stop with `StopMove`, never `Damp`.
+
+1. **Does the GO2 stop by itself?** Send `Move` at 20 Hz, then nothing. Record commands and odometry until it rests. At least 10 runs, two speeds, forward and turning. This decides what
+   the uncovered cases above mean.
+2. The same after killing the bridge or driver, and after pulling the network.
+3. `StopMove` during a walk: time and distance to rest, 10 runs. Then once more after a second of repeated `StopMove`: does the remote take over at once?
+4. The gate in dry run on the robot's computer with the full load: latches per hour, longest pause, latency.
+5. With the gate live: kill and freeze HELIX, `twist_mux`, navigation, the gate and the watcher while walking. Compare with the table.
+6. Which node name and how many readers does the sport topic have, and does the gate see them come and go?
+

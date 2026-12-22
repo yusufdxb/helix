@@ -68,36 +68,48 @@ def take_domain():
     raise RuntimeError("no free ROS domain")
 
 
+def build_shim(tmp):
+    so = Path(tmp) / "clockshim.so"
+    subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-o", str(so), str(HERE / "clock_step_shim.c"), "-ldl", "-pthread"], check=True)
+    return so
+
+
 class Stack:
-    def __init__(self, arm, rmw, transport, tmp, cpus=None):
+    def __init__(self, arm, rmw, transport, tmp, relay=None, cpus=None):
         self.arm, self.tmp, self.cpus = arm, Path(tmp), cpus
         self.domain, self.lock = take_domain()
         self.log = self.tmp / "driver.log"
         self.log.touch()
         self.clock = self.tmp / "clock"
-        self.clock.write_bytes(struct.pack("<q", 0))
-        self.offset = 0
-        shim = self.tmp / "clockshim.so"
-        subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-o", str(shim), str(REPO / "tests/graph/clockshim.c"), "-ldl"], check=True)
+        self.clock.write_bytes(bytes(4096))
+        self.steps = []
+        shim = build_shim(self.tmp)
         self.env = {**os.environ, "ROS_DOMAIN_ID": str(self.domain), "RMW_IMPLEMENTATION": RMWS[rmw], "ROS_LOCALHOST_ONLY": "1",
-                    "LD_PRELOAD": str(shim), "CLOCKSHIM_FILE": str(self.clock), "ROS_LOG_DIR": str(self.tmp)}
+                    "LD_PRELOAD": str(shim), "CLOCK_STEPS_FILE": str(self.clock), "ROS_LOG_DIR": str(self.tmp)}
         self.env.pop("CYCLONEDDS_URI", None)
         if rmw == "fast" and transport == "udp":
             self.env.update(ROS_LOCALHOST_ONLY="0", FASTRTPS_DEFAULT_PROFILES_FILE=str(REPO / "tests/graph/fastdds_udp_loopback.xml"))
         out = "/cmd_vel_in" if arm == "gate" else "/cmd_vel"
+        via = {k: "_raw" if relay == k else "" for k in ("cmd", "stop", "out")}
         conf = HERE / "main_twist_mux.yaml" if arm == "main" else REPO / "src/helix_healer/config/twist_mux.yaml"
         si = exe("helix_gate", "gate_standin")
-        mux = [exe("twist_mux", "twist_mux"), "--ros-args", "--params-file", conf, "-r", f"cmd_vel_out:={out}"]
+        mux = [exe("twist_mux", "twist_mux"), "--ros-args", "--params-file", conf, "-r", f"cmd_vel_out:={out}{via['cmd']}"]
         t = self.tmp
-        sup = [si, "recover", "/helix/cmd_vel", t / "sup.log"] if arm == "main" else [si, "sup", t / "sup.log"]
-        gate = [exe("helix_gate", "helix_gate"), "--ros-args", "-p", "driver_node:=standin_driver"]
+        signal_topic = "/helix/cmd_vel" if arm == "main" else "/helix/stop"
+        sup = [si, "recover" if arm == "main" else "sup", signal_topic + via["stop"], t / "sup.log"]
+        to_driver = "output:=/cmd_vel" + via["out"]
+        gate = [exe("helix_gate", "helix_gate"), "--ros-args", "-p", to_driver, "-p", f"driver_node:=standin_{'relay' if via['out'] else 'driver'}"]
+        ends = {"cmd": ("twist", out), "stop": ("twist" if arm == "main" else "bool", signal_topic), "out": ("twist", "/cmd_vel")}
         self.argv = {
             "driver": [si, "driver", "/cmd_vel", self.log], "nav": [si, "nav", "/nav/cmd_vel", VX, t / "nav.log"],
             "sup": sup, "sup2": sup, "mux": mux, "mux2": mux, "gate": gate, "gate2": gate,
-            "watch": [exe("helix_gate", "helix_gate_watch")],
+            "watch": [exe("helix_gate", "helix_gate_watch"), "--ros-args", "-p", to_driver], "listen": [si, "listen", "/cmd_vel"],
             "burst": [si, "replay", "/nav/cmd_vel", VX, 0, 50], "steady": [si, "replay", "/nav/cmd_vel", VX, 20, 200],
         }
-        self.parts = [p for p in ("driver", "watch", "gate", "mux", "nav", "sup") if arm == "gate" or p not in ("watch", "gate")]
+        if relay:
+            self.argv["relay"] = [si, "relay", ends[relay][0], ends[relay][1] + "_raw", ends[relay][1]]
+        self.parts = [p for p in ("driver", "relay", "watch", "gate", "mux", "nav", "sup")
+                      if (arm == "gate" or p not in ("watch", "gate")) and (relay or p != "relay")]
         self.procs, self.hogs, self.sup_stopped, self.driving = {}, [], False, False
 
     def start(self, name, *extra):
@@ -132,10 +144,17 @@ class Stack:
             self.signal(arg, signal.SIGSTOP if what == "freeze" else signal.SIGCONT)
         elif what in ("sup_stop", "sup_ok"):
             self.signal("sup", signal.SIGUSR1 if what == "sup_stop" else signal.SIGUSR2)
+        elif what in ("keep", "deliver", "silence"):
+            self.signal(arg, {"keep": signal.SIGUSR1, "deliver": signal.SIGUSR2, "silence": signal.SIGHUP}[what])
         elif what == "clock":
-            self.offset += int(arg * 1e9)
-            with open(self.clock, "r+b") as f:
-                f.write(struct.pack("<q", self.offset))
+            total = (self.steps[-1][1] if self.steps else 0) + int(arg * 1e9)
+            self.steps.append((time.monotonic_ns(), total))
+            with open(self.clock, "r+b", buffering=0) as f:  # mapped by the processes: the count goes last
+                i = len(self.steps)
+                f.seek(8 + 16 * (i - 1))
+                f.write(struct.pack("=qq", *self.steps[-1]))
+                f.seek(0)
+                f.write(struct.pack("=q", i))
         elif what == "freeze_all":
             for name in self.procs:
                 self.signal(name, signal.SIGSTOP if arg else signal.SIGCONT)
@@ -288,8 +307,9 @@ def finish(s, row, spec, base, end):
 
 
 def attempt(name, arm, rmw, transport, tmp, length=END):
+    relay = CASES[name]["relay"] if name in CASES else None
     row = {"case": name, "arm": arm, "rmw": rmw, "transport": transport, "load1": round(os.getloadavg()[0], 1)}
-    s = Stack(arm, rmw, transport, tmp)
+    s = Stack(arm, rmw, transport, tmp, relay)
     try:
         if name in ORDERS:
             spec = dict(phase="start", expect="never", by=0.0, hazard=0.0, covered=True, actions=[])
@@ -333,15 +353,18 @@ def recover(s, end):
     """Repair everything while navigation still wants to drive: no motion. A release is then refused. Only a neutral
     command and a release bring motion back."""
     s.act("starve", 0)
-    for extra in ("sup2", "mux2", "burst", "steady"):
+    for extra in ("sup2", "mux2", "burst", "steady", "listen"):
         s.signal(extra, signal.SIGKILL)
-    states = len(s.lines("G"))
+    states, new = len(s.lines("G")), []
     for p in s.parts:
         s.signal(p, signal.SIGCONT)
         if s.procs[p].poll() is not None:
             s.start(p)
+            new.append(p)
             if p == "gate":
                 s.until(lambda: len(s.lines("G")) > states, 15, "the new gate")
+    s.act("deliver", "relay")
+    s.act("sup_ok", "sup") if "sup" not in new else None
     # Its handlers must be in place before a signal is sent: the log is written after that.
     size = (s.tmp / "sup.log").stat().st_size
     s.until(lambda: (s.tmp / "sup.log").stat().st_size > size, 15, "the supervisor")

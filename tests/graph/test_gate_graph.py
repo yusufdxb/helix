@@ -7,10 +7,12 @@ machine can make the gate stop too early, never too late, so these do not depend
 """
 
 import json
+import os
 import re
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from conftest import HERE, exe
@@ -28,7 +30,8 @@ RMW = "cyclone" if get_rmw_implementation_identifier() == "rmw_cyclonedds_cpp" e
 FAULTS = ["stop, supervisor killed", "stop, supervisor restarted, forgot the stop", "stop, gate restarted",
           "cruise, nav killed, 50 old commands at once", "cruise, mux killed, then a stop", "cruise, supervisor restarted",
           "cruise, gate killed", "cruise, gate frozen 2 s", "cruise, watcher killed", "cruise, driver restarted",
-          "cruise, everything frozen 1 s"]
+          "cruise, everything frozen 1 s", "stop, supervisor and gate restarted, stop forgotten", "cruise, supervisor goes inactive",
+          "cruise, commands kept back, nav killed, then delivered", "stop, stop signal lost on the way"]
 
 
 @pytest.mark.parametrize("name", FAULTS)
@@ -43,6 +46,33 @@ def test_the_robot_stays_still_until_a_release(name, monkeypatch):
 def test_no_motion_at_start_up_in_any_order(name):
     row = matrix.run_case(name, "gate", RMW)
     assert row["ok"], json.dumps(row, indent=1)
+
+
+# ---------------------------------------------------------------- the tools of the matrix
+
+WAITS = re.compile(r" U (\w*(?:timedwait|clockwait|timedlock|clocklock|timedrdlock|timedwrlock|clock_nanosleep))\b")
+
+
+def test_clock_shim_covers_and_steps_every_wall_clock_wait(tmp_path):
+    """A call that the shim misses mixes two clocks, which looks like a middleware fault and is not one."""
+    libs = [p for d in ("/opt/ros/humble/lib", "/opt/ros/humble/lib/x86_64-linux-gnu")
+            for n in ("fastrtps", "rmw_fastrtps_cpp", "rmw_fastrtps_shared_cpp", "ddsc", "rmw_cyclonedds_cpp", "rclcpp", "rcl", "rcutils")
+            if (p := Path(d, f"lib{n}.so")).exists()]
+    assert len(libs) >= 7, libs
+    used = {m for lib in [*libs, exe("twist_mux", "twist_mux")]
+            for m in WAITS.findall(subprocess.run(["nm", "-D", "--undefined-only", str(lib)], capture_output=True, text=True, check=True).stdout)}
+    assert "pthread_mutex_timedlock" in used
+    shim = matrix.build_shim(tmp_path)
+    have = subprocess.run(["nm", "-D", "--defined-only", str(shim)], capture_output=True, text=True, check=True).stdout.split()
+    assert used <= set(have), used - set(have)
+    prog, steps = tmp_path / "check", tmp_path / "steps"
+    subprocess.run(["gcc", "-O1", "-o", str(prog), str(ROOT / "eval/gate/shim_check.c"), "-pthread"], check=True)
+    for _ in range(3):  # a starved machine can only make a wait look too long
+        steps.write_bytes(bytes(4096))
+        r = subprocess.run([str(prog)], env={**os.environ, "LD_PRELOAD": str(shim), "CLOCK_STEPS_FILE": str(steps)}, capture_output=True, text=True)
+        if r.returncode == 0:
+            break
+    assert r.returncode == 0, r.stdout
 
 
 # ---------------------------------------------------------------- one process each, against the test's own node
@@ -97,7 +127,7 @@ def test_operator_stop_latches_and_the_release_tool_reports(graph):
     out, rec = graph.watch("/cmd_vel", Twist, 10, lambda m: m.linear.x), states(graph)
     gate(graph)
     gate(graph, name="helix_gate_watch")
-    standin(graph, "sup", graph.tmp / "sup.txt")
+    standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
     ready(graph, rec)
     r = release(graph)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -125,7 +155,7 @@ def test_unitree_output_sends_move_and_stopmove_only(graph):
     args = ("output:=/api/sport/request", "output_type:=unitree_sport")
     g1 = gate(graph, *args)
     gate(graph, *args, name="helix_gate_watch")
-    sup = standin(graph, "sup", graph.tmp / "sup.txt")
+    sup = standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
     graph.until(lambda: out, 30, "the first stop")
     ready(graph, rec)
     assert release(graph).returncode == 0

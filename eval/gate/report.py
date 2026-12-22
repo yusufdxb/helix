@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tables from matrix.jsonl (markdown on stdout).
 
-    python3 eval/gate/report.py eval/gate/results/matrix.jsonl [--failures]
+    python3 eval/gate/report.py eval/gate/results/matrix.jsonl.gz [--failures]
 """
 
+import gzip
 import json
 import sys
 from collections import defaultdict
@@ -14,7 +15,7 @@ ARMS = ("main", "lock", "gate")
 
 
 def load(path):
-    with open(path) as f:
+    with (gzip.open(path, "rt") if path.endswith(".gz") else open(path)) as f:
         head, *rows = [json.loads(line) for line in f]
     return head, rows
 

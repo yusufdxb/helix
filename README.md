@@ -40,7 +40,9 @@ one loop:
 Stopping is the last resort, not the feature. HELIX has no publisher on any command topic, and it runs only the
 `exec` lines in its spec. Something else must act on `/helix/stop`, for example a `twist_mux` lock:
 [docs/v3/command_safety.md](docs/v3/command_safety.md) says who owns the command topic, how a stop travels, and what
-happens when any process in that path dies, restarts or is misconfigured. Every decision goes to a JSONL event log and to `/helix/heal_events`. Per-node state goes to
+happens when any process in that path dies, restarts or is misconfigured.
+A separate gate in front of the driver, `helix_gate`, keeps a stop in force when HELIX itself dies:
+[docs/v3/stop_enforcement.md](docs/v3/stop_enforcement.md). Every decision goes to a JSONL event log and to `/helix/heal_events`. Per-node state goes to
 `/diagnostics`. The full method is in [docs/v3/method.md](docs/v3/method.md).
 
 ## Results (held-out, pre-registered)
