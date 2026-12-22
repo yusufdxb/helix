@@ -35,6 +35,20 @@ on again after 0.5 s. The heartbeat monitor reports the crash, but no component
 acts on it. HELIX also has no control over what the robot's driver does when
 `/cmd_vel` goes silent. See [STOP_CHAIN.md](STOP_CHAIN.md).
 
+## False Stop at Startup
+
+HELIX can raise a STOP for a healthy source 2 to 4 s after it starts. Until a source
+is connected, the rate monitor calls it stale, and the detectors count those
+readings. The first real rates are then compared with a baseline of only two or
+three values, which completes the anomaly. DIAGNOSE releases the hold after 3 s
+without a fault.
+
+This is the safe direction, but it is false. It was seen with FastDDS and a busy
+CPU: in 8 of 44 starts with normal timing, and in 15 of 28 when the source came 1.7 s
+late. CycloneDDS showed it in none of 16 starts
+([`results/startup_false_stop.json`](../results/startup_false_stop.json)). Start the
+sources before HELIX to make it less likely.
+
 ## Frozen Processes
 
 HELIX's nodes are careful after a freeze ([ARCHITECTURE.md](../ARCHITECTURE.md)),

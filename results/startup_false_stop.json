@@ -1,0 +1,17 @@
+{
+ "kind": "software test, healthy 50 Hz source, no freeze and no clock step; no robot",
+ "setup": "rate monitor, both detectors (zscore_threshold 4.0) and DIAGNOSE as real processes on one CPU; 9 s observed after the rate monitor was active",
+ "timing": {
+  "source_1.7_s_late": "the source process starts 1.7 s after the rate monitor is active",
+  "natural": "the source process starts just before the rate monitor is activated"
+ },
+ "fields": "[starts with a STOP hint, starts]",
+ "rmw_fastrtps_cpp": {
+  "6d68178 (main)": {"source_1.7_s_late": [15, 28], "natural": [8, 44]},
+  "8d5d99f (node code of this change)": {"source_1.7_s_late": [14, 28], "natural": [8, 44]}
+ },
+ "rmw_cyclonedds_cpp": {
+  "6d68178 (main)": {"source_1.7_s_late": [0, 4], "natural": [0, 12]},
+  "8d5d99f (node code of this change)": {"source_1.7_s_late": [0, 4], "natural": [0, 12]}
+ }
+}
