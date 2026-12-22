@@ -79,8 +79,8 @@ stamp on `/diagnostics`.
 
 **A wall-clock step back is still a hazard with Cyclone DDS 0.10**, which the GO2 needs. It waits on wall-clock deadlines, so a waiting
 node sleeps for the length of the step unless a message arrives. HELIX now has a thread that wakes its own executor, so detection
-and the stop heartbeat go on. It cannot wake Cyclone's internal threads or other nodes: HELIX may be unable
-to rediscover a node it restarted, and then ends in `SAFE_STOP`. It reports `clock_step` when this happens. Fast DDS showed no
+and the stop heartbeat go on. It cannot wake Cyclone's internal threads or other nodes: finding a restarted node again took about 5 s,
+and with a shorter `startup_grace_s` that ended in `SAFE_STOP`. It reports `clock_step` when this happens. Fast DDS showed no
 such stall. Set the clock before starting the stack, and let NTP slew rather than step.
 
 **`twist_mux` 4.3.0 times its inputs and locks with the wall clock.** If HELIX is already dead and the clock then steps back, the
@@ -95,6 +95,8 @@ The step is emulated by a preloaded library that shifts `CLOCK_REALTIME` for the
 - `STARTING` only covers critical nodes HELIX may act on.
 - An output with a learned rate that never publishes is never judged: the healer stays in `STARTING`, but gives no diagnosis.
 - Only `geometry_msgs/Twist` command topics are checked for a stop taking effect. For other types HELIX logs that it cannot check.
+- `startup_grace_s` must cover process start plus DDS discovery on the loaded machine. If it is too short, HELIX restarts healthy
+  nodes until the budget runs out and then stops. 2 s was too short on a busy desktop; the default is 5 s.
 - A child process that ignores SIGTERM, or was started through a shell wrapper, can outlive a killed healer.
 - A producer clock that steps back raises the monitor's STAMP alarm until the stamp catches up. This is unchanged from
   v2, whose thresholds are frozen; the other checks keep working.
@@ -107,5 +109,5 @@ colcon test --packages-select helix_healer helix_monitor
 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m pytest -q tests/graph --junitxml=results.xml
 ```
 
-The graph tests need `ros-humble-twist-mux` and `gcc`. Each uses its own localhost-only ROS domain. Measured times are
+The graph tests need `ros-humble-twist-mux` and `gcc`. Each test uses its own loopback-only ROS domain and leaves no process behind. Measured times are
 stored as properties in the XML file.

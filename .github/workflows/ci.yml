@@ -10,6 +10,7 @@ jobs:
   core:
     name: Monitor core, ROS 2 node, gtest
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     container:
       image: ros:humble-ros-base
     steps:
@@ -43,6 +44,7 @@ jobs:
   healer:
     name: Self-healing supervisor (helix_healer, helix_demo), gtest
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     container:
       image: ros:humble-ros-base
     steps:

@@ -1,14 +1,18 @@
 """Real processes on an isolated, localhost-only ROS graph. No hardware, no other machine."""
 
 import ctypes
+import faulthandler
 import fcntl
 import itertools
 import os
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
+import threading
 import time
+import warnings
 from pathlib import Path
 
 import pytest
@@ -16,10 +20,16 @@ import rclpy
 from ament_index_python.packages import get_package_prefix
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.utilities import get_rmw_implementation_identifier
 
 HERE = Path(__file__).resolve().parent
 _domains = itertools.count(os.getpid())
-os.environ["ROS_LOCALHOST_ONLY"] = "1"
+if get_rmw_implementation_identifier() == "rmw_fastrtps_cpp":
+    # ROS_LOCALHOST_ONLY would make the rmw add shared memory again; this profile is loopback only by itself.
+    os.environ["ROS_LOCALHOST_ONLY"] = "0"
+    os.environ["FASTRTPS_DEFAULT_PROFILES_FILE"] = str(HERE / "fastdds_udp_loopback.xml")
+else:
+    os.environ["ROS_LOCALHOST_ONLY"] = "1"
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -29,6 +39,22 @@ _libc = ctypes.CDLL(None)
 
 def die_with_pytest():
     _libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: nothing survives a SIGKILL of pytest either
+
+
+_stuck: list = []
+_status = [0]
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session, exitstatus):
+    _status[0] = int(exitstatus)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config):
+    if _stuck:  # a normal exit would wait for the hung middleware
+        sys.stdout.flush()
+        os._exit(_status[0])
 
 
 def pytest_configure(config):
@@ -163,10 +189,27 @@ class Graph:
                 time.sleep(0.05)
             assert not left, f"processes left running: {left}"
         finally:
+            self.close_observer()
+
+    def close_observer(self) -> None:
+        """Seen once in about 700 Fast DDS tests, cause unknown: this process, not HELIX, hung here after
+        every child was gone. Do not let that hang the run, but do not hide it: print the stack and warn."""
+        def down():
             self.ex.shutdown()
             self.node.destroy_node()
             rclpy.shutdown(context=self.ctx)
+
+        faulthandler.dump_traceback_later(90, exit=True)  # if the hang also blocks this thread
+        t = threading.Thread(target=down, daemon=True)
+        t.start()
+        t.join(30)
+        if t.is_alive():
+            faulthandler.dump_traceback()
+            warnings.warn("the observer's DDS teardown hung; its domain stays locked")
+            _stuck.append(self)
+        else:
             self.lock.close()
+        faulthandler.cancel_dump_traceback_later()
 
 
 @pytest.fixture
