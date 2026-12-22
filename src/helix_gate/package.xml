@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>helix_gate</name>
+  <version>3.0.0</version>
+  <description>Last process before the driver: passes motion commands only while the supervisor, its watcher and the command stream are alive and no stop is latched.</description>
+  <maintainer email="253617803+yusufdxb@users.noreply.github.com">yusufdxb</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
+  <depend>helix_msgs</depend>
+  <!-- Only for output_type:=unitree_sport. The package builds without it, then without that output. -->
+  <depend>unitree_api</depend>
+  <exec_depend>launch_ros</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,106 @@
+// Stand-ins for the processes around the gate, for tests and the fault matrix. No robot, no driver code.
+//   gate_standin nav TOPIC VX LOG     20 Hz Twist. SIGUSR1: zero, SIGUSR2: VX. Starts at zero, or moving if VX_NOW=1
+//   gate_standin sup LOG [stop]       /helix/stop as helix_healer sends it. SIGUSR1: stop, SIGUSR2: no stop
+//   gate_standin recover TOPIC LOG    zeros at 20 Hz while stopped (HELIX on main). Same signals; forgets on restart
+//   gate_standin replay TOPIC VX HZ N N old commands, HZ=0: all at once
+//   gate_standin driver TOPIC LOG     logs what a driver receives, and the gate's state
+// Every Twist carries its send time (CLOCK_BOOTTIME, s) in linear.z and its process id in angular.x, so the
+// receiver can tell the age and origin of the command it acts on. Zeros of the gate carry neither.
+#include <csignal>
+#include <cstdio>
+
+#include "geometry_msgs/msg/twist.hpp"
+#include "helix_gate/ros.hpp"
+#include "helix_msgs/msg/gate_state.hpp"
+#include "std_msgs/msg/bool.hpp"
+
+using geometry_msgs::msg::Twist;
+using helix_gate::boot_ns;
+
+static volatile std::sig_atomic_t g_sig = 0;
+
+int main(int argc, char** argv) {
+  const std::string role = argc > 1 ? argv[1] : "";
+  const auto arg = [&](int i) { return std::string(argc > i ? argv[i] : ""); };
+  std::signal(SIGUSR1, [](int) { g_sig = 1; });
+  std::signal(SIGUSR2, [](int) { g_sig = 2; });
+  rclcpp::init(1, argv);
+  auto n = std::make_shared<rclcpp::Node>("standin_" + role, helix_gate::fixed_options());
+  const auto open_log = [&](const std::string& p) {
+    FILE* f = p.empty() ? nullptr : std::fopen(p.c_str(), "a");
+    if (f) std::setvbuf(f, nullptr, _IOLBF, 0);
+    return f;
+  };
+  const auto sec = [] { return static_cast<double>(boot_ns()) / 1e9; };
+  const auto stamp = [&](double vx) {
+    Twist t;
+    t.linear.x = vx, t.linear.z = sec(), t.angular.x = getpid();
+    return t;
+  };
+
+  if (role == "nav") {
+    FILE* log = open_log(arg(4));
+    auto p = n->create_publisher<Twist>(arg(2), 10);
+    const double vx = std::stod(arg(3));
+    g_sig = std::getenv("VX_NOW") ? 2 : 1;
+    for (helix_gate::Pace pace(20); rclcpp::ok(); pace.wait()) {
+      const auto t = stamp(g_sig == 2 ? vx : 0);
+      p->publish(t);
+      if (log) std::fprintf(log, "%.6f %g\n", t.linear.z, t.linear.x);
+    }
+  } else if (role == "sup") {
+    FILE* log = open_log(arg(2));
+    auto p = n->create_publisher<std_msgs::msg::Bool>("/helix/stop", rclcpp::QoS(1).reliable().transient_local());
+    g_sig = arg(3) == "stop" ? 1 : 2;
+    for (helix_gate::Pace pace(10); rclcpp::ok(); pace.wait()) {
+      std_msgs::msg::Bool b;
+      b.data = g_sig == 1;
+      p->publish(b);
+      if (log) std::fprintf(log, "%.6f %d\n", sec(), b.data);
+    }
+  } else if (role == "recover") {
+    FILE* log = open_log(arg(3));
+    auto p = n->create_publisher<Twist>(arg(2), 10);
+    g_sig = 2;
+    for (helix_gate::Pace pace(20); rclcpp::ok(); pace.wait())
+      if (g_sig == 1) {
+        p->publish(Twist());
+        if (log) std::fprintf(log, "%.6f 1\n", sec());
+      }
+  } else if (role == "replay") {
+    auto p = n->create_publisher<Twist>(arg(2), 50);
+    const double hz = std::stod(arg(4));
+    auto t = stamp(std::stod(arg(3)));
+    t.linear.z -= 10;  // recorded 10 s ago
+    helix_gate::Pace wait(100), pace(hz > 0 ? hz : 1);
+    while (rclcpp::ok() && p->get_subscription_count() == 0) wait.wait();
+    for (int i = 0; i < 10; ++i) wait.wait();
+    for (int i = std::stoi(arg(5)); i > 0 && rclcpp::ok(); --i) {
+      p->publish(t);
+      if (hz > 0) pace.wait();
+    }
+    for (int i = 0; i < 30; ++i) wait.wait();
+  } else if (role == "driver") {
+    FILE* log = open_log(arg(3));
+    if (!log) return 2;
+    auto s = n->create_subscription<Twist>(arg(2), 10, [](Twist::ConstSharedPtr) {});
+    auto g = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(10).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
+    rclcpp::MessageInfo info;
+    std::string shown;
+    double last = sec();
+    for (helix_gate::Pace pace(500); rclcpp::ok(); pace.wait()) {
+      const double now = sec();
+      if (now - last > 0.05) std::fprintf(log, "P %.6f %.3f\n", now, now - last);  // this process did not run
+      last = now;
+      for (Twist t; s->take(t, info);) std::fprintf(log, "M %.6f %g %.6f %.0f\n", sec(), t.linear.x, t.linear.z, t.angular.x);
+      for (helix_msgs::msg::GateState m; g->take(m, info);) {
+        const auto text = std::string(m.latched ? "latched" : "open") + "|" + m.causes + "|" + m.blocking + "|" + m.token;
+        if (text != shown) std::fprintf(log, "G %.6f %s\n", sec(), text.c_str());
+        shown = text;
+      }
+    }
+  } else {
+    return 2;
+  }
+  return 0;
+}

@@ -1,0 +1,143 @@
+// helix_gate: the last process before the driver (docs/v3/stop_enforcement.md).
+//   in:  ~input (Twist), /helix/stop (Bool heartbeat), /helix_gate/watch
+//   out: ~output (Twist, or Unitree sport requests), /helix_gate/state
+//   services: /helix_gate/release (ReleaseStop), /helix_gate/stop (Trigger)
+#include <algorithm>
+#include <cmath>
+
+#include "helix_gate/ros.hpp"
+#include "helix_msgs/msg/gate_state.hpp"
+#include "helix_msgs/msg/gate_watch.hpp"
+#include "helix_msgs/srv/release_stop.hpp"
+#include "std_msgs/msg/bool.hpp"
+#include "std_srvs/srv/trigger.hpp"
+
+using namespace helix_gate;
+using geometry_msgs::msg::Twist;
+
+int main(int argc, char** argv) try {
+  rclcpp::init(argc, argv);
+  auto n = std::make_shared<rclcpp::Node>("helix_gate", fixed_options());
+  const auto ms = [&](const char* name, Ns def) {
+    const double s = n->declare_parameter(name, static_cast<double>(def) / 1e9);
+    if (!std::isfinite(s) || std::fabs(s) > 1e6) throw std::invalid_argument(std::string(name) + " is not a usable number");
+    return static_cast<Ns>(s * 1e9);
+  };
+  Config c;
+  c.command_timeout = ms("command_timeout_s", c.command_timeout);
+  c.supervisor_timeout = ms("supervisor_timeout_s", c.supervisor_timeout);
+  c.watch_timeout = ms("watch_timeout_s", c.watch_timeout);
+  c.max_pause = ms("max_pause_s", c.max_pause);
+  c.settle = ms("settle_s", c.settle);
+  const auto input = n->declare_parameter<std::string>("input", "/cmd_vel_in");
+  const auto output = n->declare_parameter<std::string>("output", "/cmd_vel");
+  const auto type = n->declare_parameter<std::string>("output_type", "twist");
+  const auto driver_node = n->declare_parameter<std::string>("driver_node", "");
+  c.validate();
+  if (input == output) throw std::invalid_argument("input and output must differ");
+  const SingleInstance only("gate" + output);
+
+  const uint64_t epoch = random_epoch();
+  Gate gate(c, epoch, boot_ns());
+  Output out(*n, type, output);
+  // Best effort: a lost command must not be sent again later. It also matches every kind of publisher.
+  auto cmd = n->create_subscription<Twist>(input, rclcpp::QoS(5).best_effort(), [](Twist::ConstSharedPtr) {});
+  auto sup = n->create_subscription<std_msgs::msg::Bool>("/helix/stop", rclcpp::QoS(10).reliable(), [](std_msgs::msg::Bool::ConstSharedPtr) {});
+  auto wat = n->create_subscription<helix_msgs::msg::GateWatch>("/helix_gate/watch", rclcpp::QoS(5).best_effort(), [](helix_msgs::msg::GateWatch::ConstSharedPtr) {});
+  auto state = n->create_publisher<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(5).reliable());
+  using Release = helix_msgs::srv::ReleaseStop;
+  using Trigger = std_srvs::srv::Trigger;
+  auto release = n->create_service<Release>("/helix_gate/release", [](Release::Request::SharedPtr, Release::Response::SharedPtr) {});
+  auto stop = n->create_service<Trigger>("/helix_gate/stop", [](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr) {});
+  if (driver_node.empty())
+    RCLCPP_WARN(n->get_logger(), "driver_node is not set: a restarted driver will not be noticed");
+
+  uint64_t stops = 0, seq = 0, driver_id = 0;
+  size_t receivers = 0;
+  Ns next_state = 0, next_graph = 0;
+  std::string shown;
+  StopBurst burst;
+  rclcpp::MessageInfo info;
+  Pace pace(200);
+  while (rclcpp::ok()) {
+    gate.tick(boot_ns());
+
+    // Everything that can stop goes before the commands.
+    for (std_msgs::msg::Bool m; sup->take(m, info);) gate.supervisor(boot_ns(), source_of(info), m.data);
+    for (helix_msgs::msg::GateWatch m; wat->take(m, info);) gate.watch(boot_ns(), m.boot_ns, m.fired);
+    rmw_request_id_t id;
+    for (Trigger::Request q; stop->take_request(q, id);) {
+      gate.operator_stop(boot_ns());
+      Trigger::Response r;
+      r.success = true;
+      r.message = "latched";
+      stop->send_response(id, r);
+    }
+    const size_t count = out.receivers();
+    if (count != receivers || boot_ns() >= next_graph) {
+      const bool more = count > receivers;
+      receivers = count, next_graph = boot_ns() + 200 * kMs;
+      if (driver_node.empty()) {
+        driver_id = count ? 1 : 0;
+      } else if (count == 0) {
+        driver_id = 0;
+      } else {
+        // The set of the driver's readers. An unresolved name is not a change yet.
+        uint64_t sum = 0;
+        for (const auto& e : n->get_subscriptions_info_by_topic(output)) {
+          if (e.node_name() != driver_node) continue;
+          uint64_t h = 1469598103934665603ull;
+          for (const auto b : e.endpoint_gid()) h = (h ^ b) * 1099511628211ull;
+          sum += h | 1;
+        }
+        driver_id = sum;
+      }
+      gate.driver(boot_ns(), driver_id);
+      if (more && !gate.passing()) burst.start(boot_ns());  // whoever just connected must hear the stop too
+    }
+    for (Release::Request q; release->take_request(q, id);) {
+      Release::Response r;
+      r.message = gate.release(boot_ns(), q.token);
+      r.released = r.message.empty();
+      RCLCPP_WARN(n->get_logger(), "release %s", r.released ? "accepted" : ("refused: " + r.message).c_str());
+      release->send_response(id, r);
+    }
+
+    Twist last;
+    bool pass = false;
+    for (Twist m; cmd->take(m, info);) {
+      const double v[] = {m.linear.x, m.linear.y, m.linear.z, m.angular.x, m.angular.y, m.angular.z};
+      const bool finite = std::all_of(std::begin(v), std::end(v), [](double d) { return std::isfinite(d); });
+      const bool neutral = m.linear.x == 0 && m.linear.y == 0 && m.angular.z == 0;
+      pass = gate.command(boot_ns(), source_of(info), finite, neutral);
+      last = m;
+    }
+    gate.tick(boot_ns());  // the work above may have taken long
+    if (pass && gate.passing()) {
+      burst.cancel();
+      out.motion(last);
+    }
+    if (gate.stops() != stops) stops = gate.stops(), burst.start(boot_ns());
+    if (burst.due(boot_ns())) out.stop();
+
+    const auto causes = names(gate.causes());
+    if (causes != shown) {
+      if (causes.empty()) RCLCPP_INFO(n->get_logger(), "released");
+      else RCLCPP_ERROR(n->get_logger(), "STOP LATCHED: %s", causes.c_str());
+      shown = causes, next_state = 0;
+    }
+    if (const Ns now = boot_ns(); now >= next_state) {
+      next_state = now + 50 * kMs;
+      helix_msgs::msg::GateState s;
+      s.epoch = epoch, s.seq = ++seq, s.boot_ns = now;
+      s.latched = gate.latched(), s.passing = gate.passing();
+      s.causes = causes, s.blocking = gate.blocking(now), s.token = gate.token();
+      state->publish(s);
+    }
+    pace.wait();
+  }
+  return 0;
+} catch (const std::exception& e) {
+  fprintf(stderr, "helix_gate: %s\n", e.what());
+  return 1;
+}

@@ -13,6 +13,9 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/FaultEvent.msg"
   "msg/StopVerdict.msg"
   "msg/HealEvent.msg"
+  "msg/GateState.msg"
+  "msg/GateWatch.msg"
+  "srv/ReleaseStop.srv"
   DEPENDENCIES std_msgs
 )
 

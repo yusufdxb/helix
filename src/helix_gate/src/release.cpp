@@ -1,0 +1,43 @@
+// helix_gate_release: shows why the gate is latched, asks, and releases it.
+//   ros2 run helix_gate helix_gate_release [--yes]
+// Exit status: 0 released, 1 refused or not confirmed, 2 no gate.
+#include <iostream>
+
+#include "helix_gate/ros.hpp"
+#include "helix_msgs/msg/gate_state.hpp"
+#include "helix_msgs/srv/release_stop.hpp"
+
+int main(int argc, char** argv) {
+  using namespace std::chrono_literals;
+  rclcpp::init(argc, argv);
+  const bool yes = argc > 1 && std::string(argv[1]) == "--yes";
+  auto n = std::make_shared<rclcpp::Node>("helix_gate_release", helix_gate::fixed_options());
+  helix_msgs::msg::GateState s;
+  auto sub = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(1).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
+  auto client = n->create_client<helix_msgs::srv::ReleaseStop>("/helix_gate/release");
+  rclcpp::MessageInfo info;
+  helix_gate::Pace pace(100);
+  const auto newest = [&](double seconds) {
+    bool got = false;
+    for (const auto end = helix_gate::boot_ns() + static_cast<helix_gate::Ns>(seconds * 1e9); !got && helix_gate::boot_ns() < end; pace.wait())
+      while (sub->take(s, info)) got = true;
+    return got;
+  };
+  if (!newest(10)) return std::cerr << "no gate\n", 2;
+  std::cout << "latched: " << (s.latched ? s.causes : "no") << "\nblocking: " << (s.blocking.empty() ? "nothing" : s.blocking) << "\n";
+  if (!s.latched) return 0;
+  if (!yes) {
+    std::cout << "The robot can move after this. Release? Type yes: " << std::flush;
+    std::string a;
+    // The token is the one shown with the causes above, not a newer one: what the operator did not see is not released.
+    if (!std::getline(std::cin, a) || a != "yes") return std::cout << "not released\n", 1;
+  }
+  for (int i = 0; i < 1000 && !client->service_is_ready(); ++i) pace.wait();
+  auto q = std::make_shared<helix_msgs::srv::ReleaseStop::Request>();
+  q->token = s.token;
+  auto f = client->async_send_request(q);
+  if (rclcpp::spin_until_future_complete(n, f, 5s) != rclcpp::FutureReturnCode::SUCCESS) return std::cerr << "no answer\n", 2;
+  const auto r = f.get();
+  std::cout << (r->released ? "released" : "refused: " + r->message) << "\n";
+  return r->released ? 0 : 1;
+}
