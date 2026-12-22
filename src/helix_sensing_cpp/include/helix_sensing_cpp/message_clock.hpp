@@ -13,6 +13,7 @@
 #define HELIX_SENSING_CPP__MESSAGE_CLOCK_HPP_
 
 #include <algorithm>
+#include <deque>
 
 namespace helix_sensing_cpp
 {
@@ -30,10 +31,12 @@ public:
     double pause = 0.0;
     if (alive_at_ > 0.0 && now - alive_at_ > kPauseSec) {
       pause = now - alive_at_;
-      pause_begin_ = alive_at_;
-      pause_end_ = now;
+      pauses_.push_back({alive_at_, now});
     }
     alive_at_ = now;
+    while (!pauses_.empty() && now - pauses_.front().end > kPauseMemorySec) {
+      pauses_.pop_front();
+    }
     return pause;
   }
 
@@ -46,17 +49,23 @@ public:
     if (!stamped) {
       return now;
     }
-    if (pause_end_ <= 0.0 || now - pause_end_ > kPauseMemorySec) {
+    if (pauses_.empty()) {
       offset_ = offset;
       return now;
     }
-    return std::max(pause_begin_, now - std::max(0.0, offset - offset_));
+    return std::max(pauses_.front().begin, now - std::max(0.0, offset - offset_));
   }
 
 private:
   double alive_at_ = 0.0;
-  double pause_begin_ = 0.0;
-  double pause_end_ = 0.0;
+  // Recent pauses, oldest first. All count, not only the last: messages from
+  // before a long one can still arrive after a short one.
+  struct Pause
+  {
+    double begin;
+    double end;
+  };
+  std::deque<Pause> pauses_;
   double offset_ = 0.0;
 };
 

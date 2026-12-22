@@ -22,7 +22,7 @@ and sent_at() then tells when the message being handled was sent.
 """
 import threading
 import time
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from rclpy.executors import SingleThreadedExecutor, await_or_execute
 
@@ -165,8 +165,10 @@ class _PauseAwareExecutor(SingleThreadedExecutor):
         self._faults = node.create_publisher(FaultEvent, '/helix/faults', 10)
         self._lock = threading.Lock()
         self._alive_at = time.monotonic()
-        self._pause: Optional[Tuple[float, float]] = None
-        self._reported: Optional[Tuple[float, float]] = None
+        # (begin, end) of recent pauses. All count, not only the last: messages
+        # from before a long one can still arrive after a short one.
+        self._pauses: List[Tuple[float, float]] = []
+        self._unreported: List[float] = []
         self._offsets = {}
         self.watch = SteadyThread(ALIVE_PERIOD_SEC, self._note_alive)
 
@@ -174,16 +176,18 @@ class _PauseAwareExecutor(SingleThreadedExecutor):
         with self._lock:
             now = time.monotonic()
             if now - self._alive_at > PAUSE_SEC:
-                self._pause = (self._alive_at, now)
+                self._pauses.append((self._alive_at, now))
+                self._unreported.append(now - self._alive_at)
             self._alive_at = now
+            self._pauses = [p for p in self._pauses if now - p[1] <= PAUSE_MEMORY_SEC]
 
     def _handle_pause(self) -> None:
         self._note_alive()
-        pause = self._pause
-        if pause is self._reported:
+        with self._lock:
+            unreported, self._unreported = self._unreported, []
+        if not unreported:
             return
-        self._reported = pause
-        seconds = pause[1] - pause[0]
+        seconds = max(unreported)
         resumed = getattr(self._node, 'on_resumed', None)
         if resumed is not None:
             resumed(seconds)
@@ -209,12 +213,13 @@ class _PauseAwareExecutor(SingleThreadedExecutor):
         if not stamp:
             return None
         now, offset = time.monotonic(), time.time() - stamp / 1e9
-        pause = self._pause
-        if pause is None or now - pause[1] > PAUSE_MEMORY_SEC:
+        with self._lock:
+            begin = min((p[0] for p in self._pauses), default=None)
+        if begin is None:
             self._offsets[sub] = offset
             return None
         age = offset - self._offsets.get(sub, 0.0)
-        return max(pause[0], now - max(0.0, age))
+        return max(begin, now - max(0.0, age))
 
     # rclpy (Humble) takes the message info but does not pass it on.
     def _take_subscription(self, sub):

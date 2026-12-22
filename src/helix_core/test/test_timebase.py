@@ -175,10 +175,16 @@ def paused(monkeypatch):
     def sent(wall_stamp):
         return executor._sent("sub", {"source_timestamp": int(wall_stamp * 1e9)})
 
-    def freeze(wall_step=0.0):
-        clock.mono, clock.wall = 107.0, 5007.0 + wall_step
+    def freeze(wall_step=0.0, until=107.0):
+        clock.mono, clock.wall = until, until + 4900.0 + wall_step
         executor._note_alive()
 
+    def expire():
+        for _ in range(200):   # regular signs of life, no new pause
+            clock.mono += 0.1
+            executor._note_alive()
+
+    freeze.expire = expire
     yield clock, sent, freeze
     executor.shutdown()
     node.destroy_node()
@@ -213,8 +219,21 @@ def test_a_wall_clock_step_stays_within_the_pause(paused, step):
 
 
 def test_the_pause_is_forgotten(paused):
-    clock, sent, freeze = paused
+    _clock, sent, freeze = paused
     sent(5000.0)
     freeze()
-    clock.mono += timebase.PAUSE_MEMORY_SEC + 1.0
+    for until in (110.0, 113.0, 116.0):  # each short pause expires by itself
+        freeze(until=until)
+    assert sent(5002.0) == pytest.approx(102.0)
+    freeze(until=107.0 + timebase.PAUSE_MEMORY_SEC + 1.0)
+    assert sent(5002.0) >= 107.0
+    freeze.expire()
     assert sent(5002.0) is None
+
+
+def test_a_second_pause_does_not_hide_the_first(paused):
+    _clock, sent, freeze = paused
+    sent(5000.0)
+    freeze()
+    freeze(until=107.5)
+    assert sent(5002.0) == pytest.approx(102.0)

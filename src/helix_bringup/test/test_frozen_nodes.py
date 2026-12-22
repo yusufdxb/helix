@@ -18,7 +18,7 @@ import rclpy
 from ament_index_python.packages import get_package_prefix
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseStamped, Twist
-from lifecycle_msgs.srv import ChangeState
+from lifecycle_msgs.srv import ChangeState, GetState
 from nav_msgs.msg import Odometry
 from rclpy.context import Context
 from rclpy.executors import SingleThreadedExecutor
@@ -145,18 +145,31 @@ def _run(logs):
                  os.path.join(get_package_prefix(package), "lib", package, executable), "--ros-args",
                  *(a for r in remaps for a in ("-r", r)), *(a for p in params for a in ("-p", p))],
                 stdout=files[tag], stderr=subprocess.STDOUT)
-            clients[tag] = observer.create_client(ChangeState, f"/{tag}/change_state")
+            clients[tag] = (observer.create_client(ChangeState, f"/{tag}/change_state"),
+                            observer.create_client(GetState, f"/{tag}/get_state"))
             for name in OBSERVED[tag]:
                 observer.create_subscription(
                     OUTPUTS[name], topic(tag, name),
                     lambda m, key=(tag, name): records[key].append((time.monotonic(), m)), 200)
-        for transition in (1, 3):  # configure, activate
-            for tag, client in clients.items():
-                assert spin_until(time.monotonic() + 40, client.service_is_ready), f"{tag} is not up"
+        def call(client, request):
+            """The response, or None: one sent before discovery is complete can be lost."""
+            assert spin_until(time.monotonic() + 40, client.service_is_ready), client.srv_name
+            future = client.call_async(request)
+            return future.result() if spin_until(time.monotonic() + 3, future.done) else None
+
+        # configure -> inactive (2), activate -> active (3); the state decides.
+        for transition, goal in ((1, 2), (3, 3)):
+            for tag, (change, get) in clients.items():
                 request = ChangeState.Request()
                 request.transition.id = transition
-                future = client.call_async(request)
-                assert spin_until(time.monotonic() + 20, future.done) and future.result().success, tag
+                for _attempt in range(5):
+                    state = call(get, GetState.Request())
+                    if state is not None and state.current_state.id == goal:
+                        break
+                    if state is not None:
+                        call(change, request)
+                else:
+                    pytest.fail(f"{tag} did not reach state {goal}")
         inputs = _inputs()
         pubs = {name: observer.create_publisher(
             type(m), name, 200 if name.startswith("/frozen") else 10) for _, name, m in inputs}
@@ -166,7 +179,10 @@ def _run(logs):
 
         zero = time.monotonic() + BEFORE + 0.1
         events = [(t, lambda n=name, m=m: pubs[n].publish(m)) for t, name, m in inputs]
-        for at, sig in ((0.0, signal.SIGSTOP), (FREEZE, signal.SIGCONT)):
+        # The short second freeze must not make them forget the long one, because
+        # FastDDS can deliver messages from before it seconds later.
+        for at, sig in ((0.0, signal.SIGSTOP), (FREEZE, signal.SIGCONT),
+                        (FREEZE + 0.3, signal.SIGSTOP), (FREEZE + 0.7, signal.SIGCONT)):
             events.append((at, lambda s=sig: [p.send_signal(s) for p in procs.values()]))
         for at, action in sorted(events, key=lambda e: e[0]):
             spin_until(zero + at)
@@ -244,7 +260,7 @@ def test_last_queued_stop_is_in_effect(seen):
 def test_recovery_reports_the_lapse_in_the_stop(seen):
     lapses = _faults(seen, "recovery_hold", "stop_not_published")
     assert lapses and lapses[0][0] <= 0.5
-    assert len(_after(seen, "recovery_hold", "cmd_vel")) > 0.8 * 20 * AFTER
+    assert len(_after(seen, "recovery_hold", "cmd_vel")) > 0.75 * 20 * AFTER
 
 
 def _metrics(seen, tag, label):
@@ -262,13 +278,13 @@ def test_dead_sources_are_stale_at_once(seen):
 def test_living_source_gets_its_true_rate(seen):
     values = _metrics(seen, "rates", "rate_hz/utlidar_robot_odom")
     # The first estimates rest on none to a few messages, as after a start.
-    settled = [v for t, v in values if t > 1.0]
-    assert len(settled) >= 8 and all(18.0 <= v <= 22.0 for v in settled), values
+    settled = [v for t, v in values if t > 1.5]
+    assert len(settled) >= 7 and all(18.0 <= v <= 22.0 for v in settled), values
     assert not any(v > 100.0 for _, v in values), values
 
 
 @pytest.mark.parametrize("tag", ["monitor", *DETECTORS, "recovery_hold", "rates", "pose"])
 def test_node_says_that_it_did_not_run(seen, tag):
     reports = _faults(seen, tag, "not_running")
-    assert len(reports) == 1
+    assert 1 <= len(reports) <= 2   # the second freeze exceeds only the shortest timeout
     assert float(reports[0][1].context_values[1]) == pytest.approx(FREEZE, abs=0.5)

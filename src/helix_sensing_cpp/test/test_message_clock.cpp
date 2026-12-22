@@ -56,8 +56,18 @@ TEST(MessageClock, AWallClockStepStaysWithinThePause)
   }
 }
 
+TEST(MessageClock, ASecondPauseDoesNotHideTheFirst)
+{
+  auto clock = frozen(0.0);
+  EXPECT_DOUBLE_EQ(clock.alive(107.5), 0.5);
+  EXPECT_DOUBLE_EQ(clock.sent_at(107.5, 5.5, true), 102.0);
+}
+
 TEST(MessageClock, ForgetsThePause)
 {
   auto clock = frozen(0.0);
+  for (double now = 107.1; now < 118.0; now += 0.1) {
+    clock.alive(now);
+  }
   EXPECT_DOUBLE_EQ(clock.sent_at(118.0, 5.0, true), 118.0);
 }
