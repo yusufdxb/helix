@@ -146,3 +146,14 @@ Full details: [TESTING.md](../TESTING.md).
 ## Author
 
 **Yusuf Guenena**, M.S. Robotics Engineering, Wayne State University. [linkedin.com/in/yusuf-guenena](https://linkedin.com/in/yusuf-guenena) · [github.com/yusufdxb](https://github.com/yusufdxb)
+
+## Raw recordings
+
+Raw robot recordings do not go in this repository: commit derived metrics
+instead. CI rejects `.db3`, `.mcap` and `.bag` files, renamed or compressed
+ones, and files over 3 MiB, in every commit of a push or pull request. To run
+the same check before each commit:
+
+```bash
+make install-hooks
+```

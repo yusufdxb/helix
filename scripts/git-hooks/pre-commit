@@ -1,0 +1,5 @@
+#!/bin/sh
+# Rejects raw recordings and large files before they are committed.
+# `make install-hooks` puts the script beside this hook, so the hook also works
+# on branches that do not have it. CI runs the same script on every push.
+exec python3 "$(dirname "$0")/check_raw_recordings.py" --staged

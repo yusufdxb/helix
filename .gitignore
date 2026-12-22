@@ -15,3 +15,12 @@ hardware_eval_*/bags/**/*.db3
 # Live overhead-measurement artifacts (re-runs of scripts/measure_helix_overhead.py).
 # The curated Session 1 evidence at results/helix_overhead_with_adapter.json is tracked.
 results/helix_overhead_*_live.json
+
+# Raw recordings never go in this public repository; see
+# scripts/check_raw_recordings.py. The two already tracked are under owner review.
+*.db3
+*.db3[-.]*
+*.mcap
+*.mcap.*
+*.bag
+*.bag.*

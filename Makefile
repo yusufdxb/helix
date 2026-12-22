@@ -1,5 +1,5 @@
 # HELIX development targets
-.PHONY: test test-sim build clean
+.PHONY: test test-sim build clean install-hooks
 
 # Disable pytest plugin autoload to avoid the broken anyio/pytest-asyncio combo
 # at <site-packages>/anyio/pytest_plugin.py
@@ -19,3 +19,7 @@ test-sim:
 
 clean:
 	rm -rf build install log
+
+# Copies the hook and its script into this clone. Run it again to update them.
+install-hooks:
+	@sh scripts/git-hooks/install.sh
