@@ -60,7 +60,7 @@ start HELIX. The bare node has no default file and warns about it. Give each hea
 |---|---|
 | Healer killed or frozen | the heartbeat ends and the consumer times out; its child processes get SIGTERM |
 | Healer restarted | `STARTING` until the critical nodes are proven; a latched stop stays latched |
-| Healer frozen, then resumed | the lost time is not held against any node |
+| Healer frozen, then resumed | the lost time is not held against any node; after 2 s or more, outputs get the startup grace again |
 | Two healers | both assert stop while they see each other |
 | Backup fails to start | `SAFE_STOP` |
 | Critical node starved by a node nobody will repair | `SAFE_STOP` after `window_s` |

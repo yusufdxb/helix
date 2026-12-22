@@ -143,6 +143,7 @@ bool twist_moves(const rclcpp::SerializedMessage& m) {
 using ParamMap = std::map<std::string, rcl_interfaces::msg::ParameterValue>;
 constexpr double kStopHz = 10.0;    // /helix/stop heartbeat; a consumer should time out at 0.5 s
 constexpr double kStopEffectS = 0.5; // a stop must have silenced or zeroed every command topic by then
+constexpr double kResettleS = 2.0;  // a healer frozen for longer than this rediscovers the graph
 constexpr double kConflictS = 30.0;  // two endpoints of allowed owners for longer than a dead one lingers in DDS
 constexpr double kLkgHoldS = 5.0;  // health required past a snapshot before it becomes last-known-good
 
@@ -929,6 +930,13 @@ class Healer : public rclcpp::Node {
         char b[96];
         snprintf(b, sizeof b, "healer did not run for %.2f s; that time is not held against any node", p - paused_seen_);
         emit_simple("helix_healer", "paused", b);
+        // The middleware may have dropped readers or whole nodes meanwhile and needs time to find them
+        // again, so outputs get the startup grace once more. Exits are still seen at once. Short stalls
+        // do not count, or a host that stutters would keep the outputs unjudged.
+        if (p - paused_seen_ >= kResettleS) {
+          std::lock_guard lk(mu_);
+          for (auto& [_, m] : nodes_) m.watch_t = t;
+        }
       }
       paused_seen_ = p;
     }
