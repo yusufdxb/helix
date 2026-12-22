@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -78,9 +79,15 @@ std::string Mode::refresh_locked() {
   } else if (errno != ENOENT) {
     why = "cannot check " + file_ + ": " + std::strerror(errno);
   } else {
-    const auto dir = std::filesystem::path(file_).parent_path();
-    if (dir.empty() || ::stat(dir.c_str(), &st) == 0) return "";
-    why = "cannot check " + file_ + ": its directory is gone";
+    auto dir = std::filesystem::path(file_).parent_path();
+    if (dir.empty()) dir = ".";
+    struct statvfs fs {};
+    // A stop that cannot be recorded would reach no other healer, so it must not depend on the file: stop now.
+    // (A full disk is no such case: an empty file is still a stop. File systems without inode counts report 0 of 0.)
+    if (::stat(dir.c_str(), &st) != 0) why = "cannot check " + file_ + ": its directory is gone";
+    else if (::access(dir.c_str(), W_OK | X_OK) != 0) why = "cannot write " + file_ + ": " + std::strerror(errno);
+    else if (::statvfs(dir.c_str(), &fs) == 0 && fs.f_files > 0 && fs.f_favail == 0) why = "cannot write " + file_ + ": no free inodes";
+    else return "";
   }
   if (stops_.empty()) stops_.push_back("stop_latch_file");
   stopped_ = true;

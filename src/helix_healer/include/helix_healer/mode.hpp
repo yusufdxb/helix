@@ -22,7 +22,7 @@ class Mode {
   Mode(bool observe, std::string latch_file);
 
   // Looks at the latch file again. Another healer may have written it, so this runs before every "no
-  // stop". A file that appeared, or can no longer be checked, latches the stop: returns why, else "".
+  // stop". A file that appeared, or can no longer be checked or created, latches the stop: returns why, else "".
   std::string refresh();
   // Returns the error of writing the latch file, or "" (the stop is latched in memory either way).
   std::string stop(const std::string& what);
