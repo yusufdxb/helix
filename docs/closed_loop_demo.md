@@ -6,7 +6,8 @@
 
 ## Result
 
-**End-to-end closed loop validated on live GO2 hardware.**
+**Detection, diagnosis and recovery ran on the live GO2 graph, up to the published
+command. Nothing subscribed to that command, so no stop of the robot was tested.**
 
 | Topic | Messages | Interpretation |
 |---|---|---|
@@ -16,7 +17,7 @@
 | `/helix/cmd_vel` | 3064 | zero-twist published @20 Hz during STOP states |
 
 Of the 30 faults, **R1 correctly matched only utlidar-family metrics**
-(robot_odom × 6, imu × 4). Non-utlidar ANOMALYs (`rate_hz/gnss`,
+(robot_odom × 5, imu × 4). Non-utlidar ANOMALYs (`rate_hz/gnss`,
 `rate_hz/multiplestate`) produced no hints, R1's prefix filter works.
 
 R2 RESUME rule fired 5× after the 3.1 s anomaly-clear window. Of those,

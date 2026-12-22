@@ -1,89 +1,96 @@
 # HELIX
 
 [![CI](https://github.com/yusufdxb/helix/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yusufdxb/helix/actions/workflows/ci.yml)
-[![ROS 2 Humble](https://img.shields.io/badge/ROS2-Humble-blue)](https://docs.ros.org/en/humble/)
-[![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)](https://en.cppreference.com/w/cpp/17)
-[![Python 3.10](https://img.shields.io/badge/Python-3.10-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-A recovery plane for ROS 2 robots: detect a fault, decide what to do about it, and gate the actuation that follows. It has been run on a live Unitree GO2 with a Jetson Orin NX companion computer.
+Runtime fault monitoring for ROS 2 robots: it detects a fault, decides by fixed rules whether the robot should hold still, and publishes a zero-velocity command until the fault reports stop. It repairs nothing itself.
 
-**An injected error-log fault on the live GO2 stack, detected in about 1.8 s.**
+**On a Unitree GO2, the whole chain ran on the robot's Jetson for 7 minutes, from detection to the published stop command. Nothing subscribed to that command, so HELIX has not been shown to stop a real robot.**
 
-One controlled /rosout error-log injection, sensing tier only, in a 12-minute run in one on-robot trial, HELIX on the GO2's Jetson Orin NX beside the live stack. Two physical faults in the same run, a covered LiDAR and an unplugged microphone, were not detected. Eight bounded on-robot trials in all.
+- **Best hardware evidence:** in that run (23 April 2026, robot idle), 30 fault reports led to 14 decisions, all logged, and 3,064 zero-velocity commands. No fault had been induced, so the 9 stop decisions among them count as false alarms.
+- **Best software evidence:** a held stop keeps being published through 30 s clock steps, with no gap above 0.07 s.
+- **Not proven:** that a stop reaches the motors. **If the recovery node dies during a stop, navigation drives the robot again after about 0.5 s.**
 
-<p align="center">
-  <a href="https://youtu.be/PbKXB91-NSY">
-    <img src="https://img.youtube.com/vi/PbKXB91-NSY/maxresdefault.jpg" width="700" alt="HELIX demo: detect, decide, and publish a recovery command on a live GO2">
-  </a>
-</p>
+Do not rely on HELIX to stop a robot.
 
-## What it does
+## How it works
 
-- Senses faults from heartbeats, metric anomalies and error-log patterns.
-- Diagnoses them with four rules that turn a fault into a recovery hint.
-- Publishes recovery commands as the only publisher of `/helix/cmd_vel`, gated by an enable flag, a per-fault cooldown and an action allowlist.
-- Explains faults with an optional local language model (advisory).
+```mermaid
+flowchart TB
+    G["Robot topics and logs"] --> S["<b>Detect</b><br/>heartbeats, metrics, error logs"]
+    S -->|fault| D["<b>Diagnose</b><br/>four fixed rules"]
+    D -->|stop or resume| R["<b>Hold and recover</b><br/>zero velocity at 20 Hz"]
+    O["<b>Operator</b>"] -->|switches on| R
+    R -->|priority 100| M["twist_mux"]
+    N["Navigation"] -->|priority 50| M
+    O -->|joystick, priority 200| M
+    M -.->|not verified on a robot| B["Robot driver and motors"]
+```
 
-## Results
+- **Detect.** Three nodes watch heartbeats, numeric metrics and error logs. Adapters turn robot topics into metrics. What no adapter covers is invisible.
+- **Diagnose.** A LiDAR-unit rate fault or a critical log message asks for a stop. A crashed node is only logged.
+- **Hold.** The recovery node checks an allowlist and a cooldown, logs every decision, and sends zero velocity until the hold ends.
+- **Recover.** After 3 s without a new fault, the hold is released automatically. HELIX does not restart or repair anything.
+- **The operator** switches the recovery node on (it is off by default), can override a hold with the joystick, finds and fixes the cause, and keeps an independent way to stop the robot.
 
-| Measure | Value | Basis |
+An optional local language model can describe faults in plain words. It has no path to the commands and is off by default. More in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Evidence on the robot
+
+Unitree GO2, 2026. Most raw recordings are kept offline; the links lead to what is in the repository.
+
+| Date | What ran | What was observed |
 |---|---|---|
-| Injected error-log fault to detection | about 1.8 s | One on-robot trial |
-| Faults, recovery hints, audited actions | 30, 14, 14 | Idle GO2, software path |
-| Zero-twist commands published | 3,064 | Idle GO2, no subscriber |
-| Sustained 10-sigma steps detected, shipped config | 1 of 62 | Synthetic faults, recorded telemetry |
-| Same steps, proposed config | 60 of 62 | Synthetic faults; config not shipped |
-| C++ port memory, Python to C++ | 42.51 to 19.81 MB | Orin; Python from a separate run |
+| 3 April | Detection on a PC beside the robot, 60 s | [4 fault reports](results/helix_overhead_with_adapter.json) from a changing LiDAR rate; cause unknown |
+| 15 April | Detection on the Jetson, 30 min | [No node died](results/jetson_persistent_30min_v3.json) |
+| 15 April | Fault injection, 12 min, robot lying with motors released | [1 of 3 faults detected](results/ground_truth_injection.json): an injected error log, within about 2 s. A covered LiDAR and an unplugged microphone were missed |
+| 17 April | Detection and adapters on the Jetson, 1 h | [No node died](docs/GO2_HARDWARE_EVIDENCE.md); 151 fault reports with no fault induced |
+| 23 April | The whole chain on the Jetson, 439 s, robot idle | [30 faults, 14 decisions, 3,064 zero commands](dashboard/assets/events.json); [no subscriber](docs/closed_loop_demo.md) |
+| 6 October | Detection and adapters, 18 min, robot standing | [1 fault report](hardware_eval_20261006/README.md) with no fault induced |
 
-## Quick start
+Shorter and failed sessions are in the [full record](docs/GO2_HARDWARE_EVIDENCE.md). The April runs used a more sensitive detector threshold than the one shipped now.
+
+## Evidence in software
+
+No robot was involved in any of this.
+
+- **Faults injected into the stop path**, using real processes, the real `twist_mux`, and stand-ins for navigation and the driver ([data](results/stop_chain_faults.json)):
+  - Recovery node killed during a stop: navigation drove again after about 0.5 s, in 6 of 6 runs. Restarting the node did not help, because it does not remember the hold.
+  - Recovery node frozen for 3 s: navigation drove until it woke up, in 6 of 6 runs.
+  - `twist_mux` killed during a stop: its output went silent. What the GO2's driver does then is unknown.
+- **Clock steps.** With CycloneDDS, the middleware on the robot, setting the clock back 30 s stalls an idle node. With ordinary timers a held stop then went silent for the remaining 30 s, in 3 of 3 runs. HELIX now sends the stop from its own thread on a monotonic clock, and the longest gap was 0.066 s. FastDDS did not stall. These were real clock steps in a virtual machine, not on a robot ([data](results/clock_step_transport_vm.json)).
+- **Detector.** On recorded GO2 data with 62 synthetic faults of each kind, the shipped settings catch every topic that goes silent but only 1 of 62 sustained 10-sigma shifts: the fault fills the window it is compared with. Other settings catch 60 of 62 and are not yet the default ([analysis](analysis/README.md)).
+
+## What is open
+
+- **Nothing outside the recovery node enforces a stop.** The heartbeat monitor reports its death, but no component acts on it. Independent stop enforcement is being built for version 3 and is not verified.
+- **The last links are untested:** the GO2's driver and motion controller have never received a stop from this code in a recorded run on `main`. [Every link, with its status](docs/STOP_CHAIN.md).
+- **`twist_mux` uses the wall clock.** After a step back, an idle joystick can block both the stop and navigation.
+- **Few hardware runs.** One robot, runs of up to an hour, one successful injected detection.
+
+## Reproduce
+
+Without ROS:
+
+```bash
+git clone https://github.com/yusufdxb/helix.git && cd helix
+pip install "pytest<8" pytest-timeout pyyaml
+python3 -m pytest tests --ignore=tests/sim_integration
+```
+
+With ROS 2 Humble:
 
 ```bash
 mkdir -p ~/helix_ws/src && cd ~/helix_ws/src
-git clone https://github.com/yusufdxb/helix.git
-cd ~/helix_ws && source /opt/ros/humble/setup.bash
+git clone https://github.com/yusufdxb/helix.git && cd ..
+source /opt/ros/humble/setup.bash
 colcon build --symlink-install && source install/setup.bash
-ros2 launch helix_bringup helix_sensing.launch.py   # sensing stack
-ros2 run helix_bringup helix_fault_injector        # second terminal
+ros2 launch helix_bringup helix_sensing.launch.py    # detection
+ros2 run helix_bringup helix_fault_injector          # test faults, second terminal
 ```
 
-`helix_fault_injector` is a demo node that publishes test faults. More commands, including the detector analysis, are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+The commands for the stop-path and clock-step results are at the end of [docs/STOP_CHAIN.md](docs/STOP_CHAIN.md).
 
-## Architecture
+## More
 
-Four ROS 2 lifecycle tiers, plus an advisory sidecar:
-
-- SENSE: `helix_core`, `helix_adapter`, and the C++ port `helix_sensing_cpp`.
-- CONTEXT: a buffer in `helix_diagnosis` holding recent logs and metrics.
-- DIAGNOSE: `helix_diagnosis`, rules R1 to R4.
-- RECOVER: `helix_recovery`, with a safety envelope.
-- EXPLAIN (sidecar, not a tier in the chain): `helix_explanation` reads `/helix/faults`; advisory.
-
-The diagram and package table are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
-
-## Validation
-
-| Component | Evidence | Environment |
-|---|---|---|
-| Sense | Eight bounded on-robot trials | GO2; PC and Jetson Orin NX |
-| Diagnose | 14 of 14 hints correctly ruled | GO2 graph, software path |
-| Recover | Audited; `twist_mux` fallback in simulation only | GO2 graph; simulation |
-| Explain | 26 unit tests | Unit tests |
-| Detector analysis | Replay of recorded idle telemetry | Offline |
-
-## Limitations
-
-- The covered LiDAR and the unplugged microphone were not detected: HELIX only sees signals an adapter bridges into it.
-- Recovery commands were verified at the publisher only: nothing downstream subscribed, and the `twist_mux` fallback has not been run on the GO2.
-- If the recovery node is killed, freezes or restarts during a stop, navigation drives the robot again after 0.5 s: nothing else enforces the stop ([docs/STOP_CHAIN.md](docs/STOP_CHAIN.md)).
-- The shipped detector config misses most sustained faults in synthetic tests, and produced 9 stop events in seven minutes on an idle robot.
-- Results come from one robot, short runs, and single trials; the 1.8 s figure is one injection.
-
-## Documentation
-
-- [docs/RESULTS.md](docs/RESULTS.md): hardware trials, benchmarks, detector analysis and runtime console.
-- [docs/VALIDATION.md](docs/VALIDATION.md): evidence per component and the undetected physical faults.
-- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): background, architecture, build, packages, testing, roadmap.
-- [docs/LIMITATIONS.md](docs/LIMITATIONS.md), [docs/comparison.md](docs/comparison.md), [docs/GO2_HARDWARE_EVIDENCE.md](docs/GO2_HARDWARE_EVIDENCE.md): limits, ecosystem comparison, raw evidence.
-
-MIT license, see [LICENSE](LICENSE). Maintainer: Yusuf Guenena.
+[Limitations](docs/LIMITATIONS.md) | [Validation by component](docs/VALIDATION.md) | [Results](docs/RESULTS.md) | [Development](docs/DEVELOPMENT.md) | [Comparison with other ROS 2 tools](docs/comparison.md) | [Testing](TESTING.md)

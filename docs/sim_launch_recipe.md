@@ -10,6 +10,12 @@ Nothing here weakens the gate. The skip guard and every assertion in
 
 ## Status as of 2026-08-08: the gate PASSES
 
+> **The recording of this run is not in the repository.** The numbers below cannot be
+> checked from here. The recording that is committed, `results/sim_run_manual/bag`, is a
+> different run and fails 3 of the 9 checks: no nonzero mux command before the
+> injection, no accepted stop within the bound (4.5 s against 0.25 s), and no motion
+> before the injection. It does not show that a moving robot was stopped.
+
 Physical closure is proven in simulation. The robot is driven, its LiDAR is
 dropped, HELIX detects it, decides, and the arbitrated zero command stops the
 body, with odometry proving both the motion and the stop.
