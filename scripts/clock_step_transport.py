@@ -70,11 +70,12 @@ def step_real_clock(schedule, stop):
                  for i in range(0, 8 * 33, 8)]
         if done < words[0] and time.monotonic_ns() >= words[1 + 2 * done]:
             target = words[2 + 2 * done]
-            time.clock_settime_ns(
-                time.CLOCK_REALTIME, time.time_ns() + target - offset)
+            now = time.time_ns()  # wall-ok: the clock being stepped
+            time.clock_settime_ns(time.CLOCK_REALTIME, now + target - offset)
             done, offset = done + 1, target
         time.sleep(0.001)
-    time.clock_settime_ns(time.CLOCK_REALTIME, time.time_ns() - offset)
+    now = time.time_ns()  # wall-ok: the clock being stepped
+    time.clock_settime_ns(time.CLOCK_REALTIME, now - offset)
 
 
 def gaps_between(times):
