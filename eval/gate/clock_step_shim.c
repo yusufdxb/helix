@@ -10,6 +10,24 @@
  * reaches the deadline, so a step back during the wait prolongs it by the size
  * of the step. The kernel does that for a real step; here such waits are cut
  * into short slices that check the stepped clock.
+ *
+ * Every wall-clock call must be covered. One that is missed compares stepped
+ * deadlines with the real clock and invents faults: an earlier version missed
+ * gettimeofday() and pthread_mutex_timedlock(), and FastDDS seemed to break.
+ *
+ * Covered: clock_gettime, gettimeofday, time, pthread_cond_timedwait and
+ * _clockwait, pthread_mutex_timedlock and _clocklock, sem_timedwait and
+ * _clockwait. That is every call with a wall-clock reading or deadline that
+ * FastDDS, CycloneDDS, their RMW layers, rcl, rclcpp and rclpy import.
+ *
+ * Not covered:
+ * - futex() through syscall(), which libstdc++ uses for std::future deadlines.
+ *   FastDDS and rclcpp import it; HELIX's nodes and twist_mux made no such call
+ *   with a deadline when counted;
+ * - mq_timedsend and mq_timedreceive, and timer_settime, which only iceoryx
+ *   imports; ROS 2 Humble's CycloneDDS leaves it off by default;
+ * - timerfd: FastDDS (Asio) creates it on CLOCK_MONOTONIC, so it needs nothing;
+ * - sigtimedwait, select, poll, epoll_wait and nanosleep take relative times.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>

@@ -86,7 +86,7 @@ def standin(g, *args, env=None):
 
 
 def release(g):
-    return subprocess.run([exe("helix_gate", "helix_gate_release"), "--yes"], env=g.env, capture_output=True, text=True, timeout=40)
+    return subprocess.run([exe("helix_gate", "helix_gate_release"), "--yes"], env=g.env, capture_output=True, text=True, timeout=80)
 
 
 def states(g):

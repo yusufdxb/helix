@@ -88,7 +88,7 @@ class Stack:
                     "LD_PRELOAD": str(shim), "CLOCK_STEPS_FILE": str(self.clock), "ROS_LOG_DIR": str(self.tmp)}
         self.env.pop("CYCLONEDDS_URI", None)
         if rmw == "fast" and transport == "udp":
-            self.env.update(ROS_LOCALHOST_ONLY="0", FASTRTPS_DEFAULT_PROFILES_FILE=str(REPO / "tests/graph/fastdds_udp_loopback.xml"))
+            self.env.update(ROS_LOCALHOST_ONLY="0", FASTRTPS_DEFAULT_PROFILES_FILE=str(HERE / "fastdds_udp_loopback.xml"))
         out = "/cmd_vel_in" if arm == "gate" else "/cmd_vel"
         via = {k: "_raw" if relay == k else "" for k in ("cmd", "stop", "out")}
         conf = HERE / "main_twist_mux.yaml" if arm == "main" else REPO / "src/helix_healer/config/twist_mux.yaml"
@@ -182,7 +182,7 @@ class Stack:
         self.hogs = []
 
     def release(self):
-        r = subprocess.run([exe("helix_gate", "helix_gate_release"), "--yes"], env=self.env, capture_output=True, text=True, timeout=40)
+        r = subprocess.run([exe("helix_gate", "helix_gate_release"), "--yes"], env=self.env, capture_output=True, text=True, timeout=80)
         return r.returncode, r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()
 
     def lines(self, kind):

@@ -7,10 +7,9 @@
 #include "helix_msgs/msg/gate_state.hpp"
 #include "helix_msgs/srv/release_stop.hpp"
 
-int main(int argc, char** argv) {
+// 0 released, 1 refused or not confirmed, 2 no answer, 3 no gate found
+static int release(bool yes) {
   using namespace std::chrono_literals;
-  rclcpp::init(argc, argv);
-  const bool yes = argc > 1 && std::string(argv[1]) == "--yes";
   auto n = std::make_shared<rclcpp::Node>("helix_gate_release", helix_gate::fixed_options());
   helix_msgs::msg::GateState s;
   auto sub = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(1).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
@@ -23,7 +22,7 @@ int main(int argc, char** argv) {
       while (sub->take(s, info)) got = true;
     return got;
   };
-  if (!newest(10)) return std::cerr << "no gate\n", 2;
+  if (!newest(10)) return 3;
   std::cout << "latched: " << (s.latched ? s.causes : "no") << "\nblocking: " << (s.blocking.empty() ? "nothing" : s.blocking) << "\n";
   if (!s.latched) return 0;
   if (!yes) {
@@ -40,4 +39,19 @@ int main(int argc, char** argv) {
   const auto r = f.get();
   std::cout << (r->released ? "released" : "refused: " + r->message) << "\n";
   return r->released ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+  const bool yes = argc > 1 && std::string(argv[1]) == "--yes";
+  // With Cyclone DDS, after the wall clock was stepped back, a new participant sometimes never finds the gate, and
+  // the next one does. So a new one is made instead of waiting longer.
+  for (int i = 0; i < 4; ++i) {
+    rclcpp::init(argc, argv);
+    const int r = release(yes);
+    rclcpp::shutdown();
+    if (r != 3) return r;
+    std::cerr << "no word from a gate yet\n";
+  }
+  std::cerr << "no gate\n";
+  return 2;
 }
