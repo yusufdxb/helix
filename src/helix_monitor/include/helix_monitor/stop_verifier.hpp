@@ -42,6 +42,7 @@ class StopVerifier {
 
   void command(double t);                                   // a stop was commanded at t
   void on_sample(const std::string& stream, const Sample& s);
+  void drop_evidence();                                     // the monitor was frozen: nothing seen so far is recent
   // Advances the decision; returns true and fills `out` when a pending stop resolves.
   bool tick(double t, StopResult& out);
   Verdict state() const { return state_; }

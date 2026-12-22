@@ -90,7 +90,8 @@ finds everything healthy would release the mux.
 |---|---|
 | Healer killed or frozen | the heartbeat ends and the consumer times out; its child processes get SIGTERM |
 | Healer restarted | `STARTING` until the critical nodes are proven; a latched stop stays latched |
-| Healer frozen, then resumed | the lost time is not held against any node; after 2 s or more, outputs get the startup grace again |
+| Healer frozen for over 0.5 s, then resumed | back to `STARTING` with stop asserted from the first heartbeat, until every output has sent a fresh message; the lost time is not held against any node, and after 2 s or more outputs get the startup grace again |
+| Monitor frozen, then resumed | a raised fault needs its full clear time again; a pending stop is judged on new evidence only, or `UNVERIFIED` |
 | Two healers | both assert stop while they see each other |
 | Publishing `/helix/stop` fails or blocks | the consumer times out; another thread reports `heartbeat_stalled` to stderr and the event log |
 | Backup fails to start | `SAFE_STOP` |
@@ -100,6 +101,15 @@ finds everything healthy would release the mux.
 | Latch file cannot be written | refused at startup; at stop time, an error, and the stop holds in memory |
 | Bad limit (NaN, infinite, out of range, contradictory) | refuses to start |
 | Parameter changed at runtime | refused: all parameters are read-only |
+
+## Queued messages
+
+A process that was frozen finds old messages in its queues. HELIX notices the freeze before it handles them, and for 1 s accepts only
+messages whose source stamp is within 0.2 s of the wall clock (`tests/graph/test_freeze_graph.py`, `test_monitor_graph.py`). A
+publisher on another machine whose clock is off by more than that is ignored for that second.
+
+`twist_mux` has no such check: it stamps queued messages when it handles them. If it was frozen while HELIX died, an old "no stop" can
+open it for up to its 0.5 s timeout after it resumes.
 
 ## Clocks
 
