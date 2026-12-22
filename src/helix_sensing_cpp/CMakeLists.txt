@@ -70,6 +70,11 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/include
   )
 
+  ament_add_gtest(test_message_clock test/test_message_clock.cpp)
+  target_include_directories(test_message_clock PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+  )
+
   # Heartbeat emitter (CRASH-detection contract with HeartbeatMonitor)
   ament_add_gtest(test_heartbeat test/test_heartbeat.cpp)
   target_include_directories(test_heartbeat PRIVATE

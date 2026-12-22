@@ -15,10 +15,24 @@ SENSE's gates and windows and RECOVER always use the steady clock, so only a
 bag replayed at normal speed keeps the timing between the stages it had live.
 
 Message timestamps are not durations: keep those on the wall or ROS clock.
+
+A node that was frozen (SIGSTOP, a starved CPU) finds a queue of messages when
+it runs again. By callback time they all look fresh. spin() detects the pause,
+and sent_at() then tells when the message being handled was sent.
 """
 import threading
 import time
 from typing import Callable, Optional, Tuple
+
+from rclpy.executors import SingleThreadedExecutor, await_or_execute
+
+from helix_msgs.msg import FaultEvent
+
+ALIVE_PERIOD_SEC = 0.05
+PAUSE_SEC = 0.25          # a longer gap between signs of life is a pause
+PAUSE_MEMORY_SEC = 10.0   # redelivery of queued messages can take seconds
+
+_handling = threading.local()
 
 
 class ElapsedClock:
@@ -129,3 +143,114 @@ def stop_timer(node, timer) -> None:
     timer.cancel()
     if not isinstance(timer, SteadyTimer):
         node.destroy_timer(timer)
+
+
+def sent_at(default: float) -> float:
+    """Monotonic time at which the message being handled was sent.
+
+    Differs from ``default``, the caller's reading of the time, only for
+    messages sent while this process was paused, and only under spin().
+    """
+    sent = getattr(_handling, 'sent', None)
+    return default if sent is None else min(default, sent)
+
+
+class _PauseAwareExecutor(SingleThreadedExecutor):
+    """Notices that the process did not run, before any queued work is handled."""
+
+    def __init__(self, node, timeout_sec: float) -> None:
+        super().__init__(context=node.context)
+        self._node = node
+        self._timeout = timeout_sec
+        self._faults = node.create_publisher(FaultEvent, '/helix/faults', 10)
+        self._lock = threading.Lock()
+        self._alive_at = time.monotonic()
+        self._pause: Optional[Tuple[float, float]] = None
+        self._reported: Optional[Tuple[float, float]] = None
+        self._offsets = {}
+        self.watch = SteadyThread(ALIVE_PERIOD_SEC, self._note_alive)
+
+    def _note_alive(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if now - self._alive_at > PAUSE_SEC:
+                self._pause = (self._alive_at, now)
+            self._alive_at = now
+
+    def _handle_pause(self) -> None:
+        self._note_alive()
+        pause = self._pause
+        if pause is self._reported:
+            return
+        self._reported = pause
+        seconds = pause[1] - pause[0]
+        resumed = getattr(self._node, 'on_resumed', None)
+        if resumed is not None:
+            resumed(seconds)
+        if seconds > self._timeout:
+            self._node.get_logger().error(
+                f'This node did not run for {seconds:.1f}s, longer than its timeout of '
+                f'{self._timeout:.1f}s. It missed what happened meanwhile.')
+            self._faults.publish(FaultEvent(
+                node_name=self._node.get_name(), fault_type='NETWORK', severity=2,
+                detail=f'{self._node.get_name()} did not run for {seconds:.1f}s',
+                timestamp=time.time(),
+                context_keys=['violation_type', 'seconds'],
+                context_values=['not_running', f'{seconds:.3f}']))
+
+    def _sent(self, sub, info) -> Optional[float]:
+        """The middleware's send time, moved to the monotonic clock.
+
+        It is wall time, perhaps another computer's. The offset seen on the
+        last message before the pause removes a constant difference, and the
+        result is kept within the pause, so that no clock can do more harm.
+        """
+        stamp = info.get('source_timestamp', 0)
+        if not stamp:
+            return None
+        now, offset = time.monotonic(), time.time() - stamp / 1e9
+        pause = self._pause
+        if pause is None or now - pause[1] > PAUSE_MEMORY_SEC:
+            self._offsets[sub] = offset
+            return None
+        age = offset - self._offsets.get(sub, 0.0)
+        return max(pause[0], now - max(0.0, age))
+
+    # rclpy (Humble) takes the message info but does not pass it on.
+    def _take_subscription(self, sub):
+        with sub.handle:
+            return sub.handle.take_message(sub.msg_type, sub.raw)
+
+    async def _execute_subscription(self, sub, taken):
+        if taken:
+            self._handle_pause()
+            _handling.sent = self._sent(sub, taken[1])
+            try:
+                await await_or_execute(sub.callback, taken[0])
+            finally:
+                _handling.sent = None
+
+    async def _execute_timer(self, tmr, arg):
+        self._handle_pause()
+        await super()._execute_timer(tmr, arg)
+
+    async def _execute_guard_condition(self, gc, arg):
+        self._handle_pause()
+        await super()._execute_guard_condition(gc, arg)
+
+
+def spin(node, timeout_sec: float) -> None:
+    """rclpy.spin() for a node that judges how old something is.
+
+    After a pause, node.on_resumed(seconds) is called first, if it exists. A
+    pause longer than ``timeout_sec``, the node's shortest timeout, is an
+    error-level fault.
+    """
+    executor = _PauseAwareExecutor(node, timeout_sec)
+    executor.add_node(node)
+    try:
+        while executor.context.ok():
+            executor.spin_once()
+    finally:
+        executor.watch.stop()
+        executor.remove_node(node)

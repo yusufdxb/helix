@@ -14,10 +14,16 @@ from typing import Optional
 
 import rclpy
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import ElapsedClock, create_elapsed_timer, stop_timer
+from helix_core.timebase import ElapsedClock, create_elapsed_timer, spin, stop_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
-from helix_diagnosis.rules import STATE_IDLE, STATE_STOP_AND_HOLD, HintShape, evaluate
+from helix_diagnosis.rules import (
+    ANOMALY_CLEAR_WINDOW_SECONDS,
+    STATE_IDLE,
+    STATE_STOP_AND_HOLD,
+    HintShape,
+    evaluate,
+)
 from helix_msgs.msg import FaultEvent, RecoveryHint
 from helix_msgs.srv import GetContext
 
@@ -64,6 +70,12 @@ class DiagnosisStateMachine:
         return hint
 
 
+    def restart_clear_window(self, now_seconds: float) -> None:
+        """Time in which no fault could be seen does not count as clear."""
+        if self._last_anomaly_time is not None:
+            self._last_anomaly_time = now_seconds
+
+
 class _Ctx:
     def __init__(self, anomaly_clear_seconds: float = 0.0):
         self.anomaly_clear_seconds = anomaly_clear_seconds
@@ -106,6 +118,10 @@ class DiagnosisNode(LifecycleNode):
             self._tick_timer = None
         return super().on_deactivate(state)
 
+    def on_resumed(self, _seconds: float) -> None:
+        """Called before queued messages when this process had been frozen."""
+        self._sm.restart_clear_window(self._elapsed.now())
+
     def _on_fault(self, msg: FaultEvent) -> None:
         hint_shape = self._sm.process_fault(msg, self._elapsed.now())
         if hint_shape is not None:
@@ -132,7 +148,7 @@ def main(args=None):
     rclpy.init(args=args)
     node = DiagnosisNode()
     try:
-        rclpy.spin(node)
+        spin(node, ANOMALY_CLEAR_WINDOW_SECONDS)
     finally:
         node.destroy_node()
         rclpy.shutdown()

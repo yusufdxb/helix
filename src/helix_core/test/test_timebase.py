@@ -159,3 +159,62 @@ def test_steady_timer_runs_in_the_executor_and_ends_with_the_node():
     executor.remove_node(node)
     node.destroy_node()
     assert _wait_for(lambda: not timer._thread._thread.is_alive())
+
+
+@pytest.fixture
+def paused(monkeypatch):
+    """An executor whose clocks are set by hand; frozen from 100 s to 107 s."""
+    node = rclpy.create_node("timebase_paused")
+    executor = timebase._PauseAwareExecutor(node, 0.5)
+    executor.watch.stop()
+    clock = SimpleNamespace(mono=100.0, wall=5000.0)
+    monkeypatch.setattr(timebase, "time", SimpleNamespace(
+        monotonic=lambda: clock.mono, time=lambda: clock.wall))
+    executor._alive_at = 100.0
+
+    def sent(wall_stamp):
+        return executor._sent("sub", {"source_timestamp": int(wall_stamp * 1e9)})
+
+    def freeze(wall_step=0.0):
+        clock.mono, clock.wall = 107.0, 5007.0 + wall_step
+        executor._note_alive()
+
+    yield clock, sent, freeze
+    executor.shutdown()
+    node.destroy_node()
+
+
+def test_without_a_pause_a_message_is_as_old_as_its_callback(paused):
+    _clock, sent, _freeze = paused
+    assert sent(4000.0) is None
+
+
+def test_send_times_during_a_pause_are_recovered(paused):
+    _clock, sent, freeze = paused
+    sent(5000.0)
+    freeze()
+    assert sent(5002.0) == pytest.approx(102.0)
+    assert sent(5007.0) == pytest.approx(107.0)
+
+
+def test_another_computers_clock_offset_is_removed(paused):
+    _clock, sent, freeze = paused
+    sent(5000.0 - 900.0)
+    freeze()
+    assert sent(5002.0 - 900.0) == pytest.approx(102.0)
+
+
+@pytest.mark.parametrize("step", [-3600.0, 3600.0])
+def test_a_wall_clock_step_stays_within_the_pause(paused, step):
+    _clock, sent, freeze = paused
+    sent(5000.0)
+    freeze(step)
+    assert 100.0 <= sent(5002.0) <= 107.0
+
+
+def test_the_pause_is_forgotten(paused):
+    clock, sent, freeze = paused
+    sent(5000.0)
+    freeze()
+    clock.mono += timebase.PAUSE_MEMORY_SEC + 1.0
+    assert sent(5002.0) is None

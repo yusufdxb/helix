@@ -182,6 +182,18 @@ replayed at normal speed to reproduce live behaviour: replayed several times
 faster, faults arrive less often than the clear window expects, and DIAGNOSE
 alternates between STOP and RESUME during a live fault.
 
+### A frozen node judges queued messages by when they were sent
+
+A process that was frozen (SIGSTOP, a starved CPU) handles its message queue at
+once when it runs again. By callback time, every message looks fresh and
+simultaneous. HELIX's nodes detect the pause and use the middleware's send time
+instead (`spin()` and `sent_at()` in `helix_core/timebase.py`,
+`message_clock.hpp` in C++). That is wall time, so a constant offset is removed
+and the result is kept within the pause: neither a clock step nor another
+computer's clock can move it further. DIAGNOSE does not count frozen time as
+free of faults. A node that was frozen for longer than its timeout logs an error
+and raises a `NETWORK` fault, `not_running`.
+
 ## Hardware Validation Boundary
 
 Eight on-robot trials on a Unitree GO2 with a Jetson Orin NX (2026-04-03 to

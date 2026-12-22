@@ -17,7 +17,7 @@ from typing import Dict, Optional
 import rclpy
 from geometry_msgs.msg import Twist
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import SteadyThread, SteadyTimer
+from helix_core.timebase import SteadyThread, SteadyTimer, sent_at, spin
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_msgs.msg import FaultEvent, RecoveryAction, RecoveryHint
@@ -245,7 +245,7 @@ class RecoveryNode(LifecycleNode):
         # R4 -> CRASH). R2 emits RESUME, which the envelope exempts from
         # cooldown, so its key is never consulted.
         fault_type = _rule_to_fault_type(msg.rule_matched)
-        result = self._envelope.evaluate(msg.suggested_action, fault_type, time.monotonic())
+        result = self._envelope.evaluate(msg.suggested_action, fault_type, sent_at(time.monotonic()))
         self._audit(msg, result)
         if not result.publish:
             return
@@ -277,6 +277,14 @@ class RecoveryNode(LifecycleNode):
                 topic = self.get_parameter('mux_output_topic').value
                 self._raise_fault('stop_not_delivered', topic, problem)
 
+    def on_resumed(self, seconds: float) -> None:
+        """Called before queued messages when this process had been frozen."""
+        if self._current_action == ACTION_STOP and seconds > STOP_THREAD_TIMEOUT_SEC:
+            self._raise_fault(
+                'stop_not_published', '/helix/cmd_vel',
+                f'no zero velocity for {seconds:.1f}s while holding: this node was frozen')
+        self._stop_thread_ok_at = max(self._stop_thread_ok_at, time.monotonic())
+
     def _check_stop_thread(self, now: float) -> None:
         """Without a working stop thread this node must not look healthy."""
         silent = now - self._stop_thread_ok_at
@@ -298,7 +306,7 @@ class RecoveryNode(LifecycleNode):
 
     def _on_mux_output(self, msg: Twist) -> None:
         if self._mux_watch is not None:
-            self._mux_watch.on_output(is_zero(msg), time.monotonic())
+            self._mux_watch.on_output(is_zero(msg), sent_at(time.monotonic()))
 
     def _raise_fault(self, violation: str, topic: str, problem: str) -> None:
         msg = FaultEvent()
@@ -337,7 +345,7 @@ def main(args=None):
     rclpy.init(args=args)
     node = RecoveryNode()
     try:
-        rclpy.spin(node)
+        spin(node, STOP_THREAD_TIMEOUT_SEC)
     finally:
         node.destroy_node()
         rclpy.shutdown()

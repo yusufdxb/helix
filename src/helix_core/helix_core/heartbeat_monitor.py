@@ -17,7 +17,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import String
 
-from helix_core.timebase import create_elapsed_timer, stop_timer
+from helix_core.timebase import create_elapsed_timer, sent_at, spin, stop_timer
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -121,8 +121,13 @@ class HeartbeatMonitor(LifecycleNode):
         if not node_name:
             return
         now = time.monotonic()
+        sent = sent_at(now)
+        fresh = now - sent <= self._timeout
         with self._registry_lock:
-            self._registry[node_name] = (now, 0)
+            last_seen, misses = self._registry.get(node_name, (sent, 0))
+            self._registry[node_name] = (max(last_seen, sent), 0 if fresh else misses)
+        if not fresh:   # queued while this node was frozen: no sign of life now
+            return
         # If this node had been marked crashed, clear it so a future outage
         # can emit a fresh CRASH fault.
         self._crashed_nodes.discard(node_name)
@@ -221,7 +226,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = HeartbeatMonitor()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_TIMEOUT_SEC)
     except KeyboardInterrupt:
         pass
     finally:

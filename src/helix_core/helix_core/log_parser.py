@@ -16,6 +16,7 @@ from rcl_interfaces.msg import Log
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import sent_at, spin
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -141,7 +142,7 @@ class LogParser(LifecycleNode):
             # Deduplication check
             with self._dedup_lock:
                 key = (rule_id, node_name)
-                now = time.monotonic()
+                now = sent_at(time.monotonic())
                 last_emitted = self._dedup_cache.get(key)
                 if (
                     last_emitted is not None
@@ -186,7 +187,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = LogParser()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_DEDUP_WINDOW_SEC)
     except KeyboardInterrupt:
         pass
     finally:

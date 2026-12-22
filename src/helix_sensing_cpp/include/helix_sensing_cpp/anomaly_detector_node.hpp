@@ -37,6 +37,7 @@
 #include "std_msgs/msg/float64_multi_array.hpp"
 
 #include "helix_sensing_cpp/heartbeat.hpp"
+#include "helix_sensing_cpp/message_clock.hpp"
 #include "helix_sensing_cpp/rolling_stats.hpp"
 
 namespace helix_sensing_cpp
@@ -71,10 +72,19 @@ private:
     : stats(win) {}
   };
 
-  void on_diagnostics(const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg);
-  void on_metric(const std_msgs::msg::Float64MultiArray::SharedPtr msg);
+  void on_diagnostics(
+    const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg, const rclcpp::MessageInfo & info);
+  void on_metric(
+    const std_msgs::msg::Float64MultiArray::SharedPtr msg, const rclcpp::MessageInfo & info);
 
-  void process_sample(const std::string & metric_name, double value);
+  // ``mono_now``: monotonic time of the sample, i.e. when it was sent.
+  void process_sample(const std::string & metric_name, double value, double mono_now);
+
+  // Notices that this process was frozen, and reports it if that lasted
+  // longer than min_anomaly_duration_s.
+  void note_alive();
+
+  double sent_at(MessageClock & clock, const rclcpp::MessageInfo & info);
 
   void emit_anomaly_fault(
     const std::string & metric_name,
@@ -117,6 +127,11 @@ private:
   // Constructed in the constructor (mirrors the Python node, which builds
   // its Heartbeat in __init__), started/stopped by the activate transitions.
   std::unique_ptr<Heartbeat> heartbeat_;
+
+  // One per subscription: each publisher may have its own clock offset.
+  MessageClock diagnostics_clock_;
+  MessageClock metrics_clock_;
+  rclcpp::TimerBase::SharedPtr alive_timer_;
 
   rclcpp::Clock system_clock_{RCL_SYSTEM_TIME};
 };

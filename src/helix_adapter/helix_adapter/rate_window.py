@@ -39,6 +39,11 @@ class RateWindow:
             self._timestamps.append(now)
             self._evict(now)
 
+    def clear(self) -> None:
+        """Start over, as if no sample had ever arrived."""
+        with self._lock:
+            self._timestamps.clear()
+
     def rate_or_nan(self) -> float:
         """Hz if >=2 samples in window; NaN if stale; 0.0 if exactly 1 sample."""
         now = self._clock()

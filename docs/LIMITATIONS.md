@@ -35,6 +35,21 @@ on again after 0.5 s. The heartbeat monitor reports the crash, but no component
 acts on it. HELIX also has no control over what the robot's driver does when
 `/cmd_vel` goes silent. See [STOP_CHAIN.md](STOP_CHAIN.md).
 
+## Frozen Processes
+
+HELIX's nodes recover their judgement after a freeze
+([ARCHITECTURE.md](../ARCHITECTURE.md)), but some gaps remain:
+
+- A frozen RECOVER sends no zeros, so nav drives until it runs again.
+- With FastDDS, messages from before the resume can take up to 3 s to arrive.
+  The heartbeat monitor can then report living nodes as crashed. That fault is
+  logged only.
+- After about 10 s, the DDS lease, other processes drop the frozen one. Its first
+  messages after the resume, including the report that it was frozen, can be lost.
+- `twist_mux`, the context buffer and the explainer do not detect a freeze.
+
+Tested in software with SIGSTOP. No process was frozen on the robot.
+
 ## Wall-Clock Steps in twist_mux
 
 `twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,

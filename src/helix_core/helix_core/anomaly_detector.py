@@ -10,7 +10,7 @@ import math
 import threading
 import time
 from collections import deque
-from typing import Deque, Dict
+from typing import Deque, Dict, Optional
 
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
@@ -18,6 +18,7 @@ from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray
 
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import sent_at, spin
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -135,7 +136,7 @@ class AnomalyDetector(LifecycleNode):
                 except ValueError:
                     continue
                 metric_name = f"{status.name}/{kv.key}"
-                self._process_sample(metric_name, value)
+                self._process_sample(metric_name, value, sent_at(time.monotonic()))
 
     def _on_metric(self, msg: Float64MultiArray) -> None:
         """Process a metric from /helix/metrics; label comes from layout.dim[0].label."""
@@ -148,9 +149,11 @@ class AnomalyDetector(LifecycleNode):
         if not metric_name:
             return
         for value in msg.data:
-            self._process_sample(metric_name, value)
+            self._process_sample(metric_name, value, sent_at(time.monotonic()))
 
-    def _process_sample(self, metric_name: str, value: float) -> None:
+    def _process_sample(
+        self, metric_name: str, value: float, now: Optional[float] = None
+    ) -> None:
         """
         Compute Z-score against the existing window, then append new sample.
 
@@ -165,7 +168,8 @@ class AnomalyDetector(LifecycleNode):
         anomalies. Treat NaN as a violation of the same shape as a z-score
         breach so that the existing consecutive_trigger + R1 path still fires.
         """
-        now = time.monotonic()
+        if now is None:
+            now = time.monotonic()
 
         with self._data_lock:
             if metric_name not in self._windows:
@@ -365,7 +369,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = AnomalyDetector()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_MIN_ANOMALY_DURATION_S)
     except KeyboardInterrupt:
         pass
     finally:

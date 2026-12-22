@@ -12,10 +12,13 @@ Parameters:
     sim_mode (bool, default False): if true, remap /utlidar/cloud to
         /utlidar/cloud_throttled for Isaac Sim fault-injection harness.
 """
+import math
+import time
+
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import create_elapsed_timer, stop_timer
+from helix_core.timebase import create_elapsed_timer, sent_at, spin, stop_timer
 from nav_msgs.msg import Odometry
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -34,6 +37,8 @@ _DEFAULT_TOPICS = [
     "/gnss",
     "/multiplestate",
 ]
+
+DEFAULT_WINDOW_SEC = 5.0
 
 # ROS message type registry, kept small & explicit so failing imports surface
 # at configure time, not later as KeyError in a callback.
@@ -55,12 +60,13 @@ class TopicRateMonitor(LifecycleNode):
     def __init__(self) -> None:
         super().__init__("helix_topic_rate_monitor")
         self._heartbeat = Heartbeat(self)
-        self.declare_parameter("window_sec", 5.0)
+        self.declare_parameter("window_sec", DEFAULT_WINDOW_SEC)
         self.declare_parameter("publish_period_sec", 0.5)
         self.declare_parameter("topics", _DEFAULT_TOPICS)
         self.declare_parameter("sim_mode", False)
 
         self._windows: dict = {}
+        self._resumed_at = -math.inf
         self._subs: list = []
         self._metrics_pub = None
         self._timer = None
@@ -96,7 +102,7 @@ class TopicRateMonitor(LifecycleNode):
             msg_type = _TYPE_MAP[topic]
             sub = self.create_subscription(
                 msg_type, topic,
-                lambda _msg, t=topic: self._windows[t].record(),
+                lambda _msg, t=topic: self._on_message(t),
                 self._qos_for(msg_type),
             )
             self._subs.append(sub)
@@ -138,6 +144,20 @@ class TopicRateMonitor(LifecycleNode):
     def on_shutdown(self, state: State) -> TransitionCallbackReturn:
         return self.on_cleanup(state)
 
+    def on_resumed(self, _seconds: float) -> None:
+        """Called before queued messages when this process had been frozen.
+
+        The windows count arrivals. Those of a frozen process say nothing about
+        the source, so start over and skip what was sent before now.
+        """
+        self._resumed_at = time.monotonic()
+        for window in self._windows.values():
+            window.clear()
+
+    def _on_message(self, topic: str) -> None:
+        if sent_at(time.monotonic()) >= self._resumed_at:
+            self._windows[topic].record()
+
     def _publish(self) -> None:
         if self._metrics_pub is None:
             return
@@ -152,7 +172,7 @@ def main(args=None):
     rclpy.init(args=args)
     node = TopicRateMonitor()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_WINDOW_SEC)
     except KeyboardInterrupt:
         pass
     finally:
