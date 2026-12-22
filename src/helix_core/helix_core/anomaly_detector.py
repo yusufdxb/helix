@@ -18,6 +18,7 @@ from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray
 
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import SETTLE_SEC, spin
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -27,6 +28,8 @@ DEFAULT_WINDOW_SIZE: int = 60
 DEFAULT_MIN_ANOMALY_DURATION_S: float = 2.0
 DEFAULT_EMIT_COOLDOWN_S: float = 1.0
 FLAT_SIGNAL_EPSILON: float = 1e-6
+# After a pause, an anomaly does not span a longer gap between samples than this.
+MAX_SAMPLE_GAP_S: float = 1.0
 
 
 class AnomalyDetector(LifecycleNode):
@@ -53,6 +56,10 @@ class AnomalyDetector(LifecycleNode):
         self._anomaly_start: Dict[str, float] = {}
         # metric_name -> monotonic time of the last emitted FaultEvent
         self._last_emit: Dict[str, float] = {}
+        # After this process was frozen: monotonic time until which samples may
+        # be old ones, and the time of the last sample per metric.
+        self._settled_at = 0.0
+        self._last_sample: Dict[str, float] = {}
         self._data_lock: threading.Lock = threading.Lock()
 
         self._fault_pub = None
@@ -124,6 +131,19 @@ class AnomalyDetector(LifecycleNode):
             self._last_emit.clear()
         return TransitionCallbackReturn.SUCCESS
 
+    def on_resumed(self, seconds: float) -> None:
+        """Called before queued messages when this process had been frozen.
+
+        Time in which no sample could be seen does not make an anomaly longer.
+        """
+        with self._data_lock:
+            now = time.monotonic()
+            self._settled_at = now + SETTLE_SEC
+            # Not cleared: the wait for a late first sample is a gap as well.
+            self._last_sample = dict.fromkeys(self._windows, now)
+            for metric_name in self._anomaly_start:
+                self._anomaly_start[metric_name] += seconds
+
     # ── Callbacks ────────────────────────────────────────────────────────────
 
     def _on_diagnostics(self, msg: DiagnosticArray) -> None:
@@ -172,6 +192,10 @@ class AnomalyDetector(LifecycleNode):
                 self._windows[metric_name] = deque(maxlen=self._window_size)
                 self._consecutive[metric_name] = 0
             window = self._windows[metric_name]
+            if now < self._settled_at:
+                if now - self._last_sample.get(metric_name, now) > MAX_SAMPLE_GAP_S:
+                    self._anomaly_start.pop(metric_name, None)
+                self._last_sample[metric_name] = now
 
             if math.isnan(value):
                 # Stale topic, don't pollute the window with NaN (would
@@ -365,7 +389,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = AnomalyDetector()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_MIN_ANOMALY_DURATION_S)
     except KeyboardInterrupt:
         pass
     finally:

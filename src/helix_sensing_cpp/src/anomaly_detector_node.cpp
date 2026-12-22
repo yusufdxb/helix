@@ -58,6 +58,11 @@ std::string round_to_string(double value, int digits)
   return s;
 }
 
+// Same values as in helix_core: timebase.py and anomaly_detector.py.
+constexpr double kPauseSec = 0.25;
+constexpr double kSettleSec = 3.5;
+constexpr double kMaxSampleGapSec = 1.0;
+
 }  // namespace
 
 AnomalyDetectorNode::AnomalyDetectorNode(const rclcpp::NodeOptions & options)
@@ -114,6 +119,8 @@ AnomalyDetectorNode::on_activate(const rclcpp_lifecycle::State & state)
 {
   LifecycleNode::on_activate(state);
   heartbeat_->start();
+  alive_at_ = steady_time_now();
+  alive_timer_ = create_wall_timer(std::chrono::milliseconds(50), [this]() {note_alive();});
   RCLCPP_INFO(
     get_logger(),
     "AnomalyDetectorNode activated (heartbeat publishing on %s at %.1f Hz).",
@@ -125,6 +132,7 @@ AnomalyDetectorNode::CallbackReturn
 AnomalyDetectorNode::on_deactivate(const rclcpp_lifecycle::State & state)
 {
   heartbeat_->stop();
+  alive_timer_.reset();
   LifecycleNode::on_deactivate(state);
   RCLCPP_INFO(get_logger(), "AnomalyDetectorNode deactivated (heartbeat stopped).");
   return CallbackReturn::SUCCESS;
@@ -152,6 +160,7 @@ AnomalyDetectorNode::on_shutdown(const rclcpp_lifecycle::State & s)
 void AnomalyDetectorNode::on_diagnostics(
   const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg)
 {
+  note_alive();
   for (const auto & status : msg->status) {
     for (const auto & kv : status.values) {
       // Mirror Python's float(kv.value); skip on parse failure.
@@ -176,6 +185,7 @@ void AnomalyDetectorNode::on_diagnostics(
 void AnomalyDetectorNode::on_metric(
   const std_msgs::msg::Float64MultiArray::SharedPtr msg)
 {
+  note_alive();
   if (msg->layout.dim.empty()) {
     RCLCPP_WARN(
       get_logger(),
@@ -191,6 +201,45 @@ void AnomalyDetectorNode::on_metric(
   }
 }
 
+void AnomalyDetectorNode::note_alive()
+{
+  if (!alive_timer_) {
+    return;  // inactive: nothing calls this regularly
+  }
+  const double now = steady_time_now();
+  const double pause = now - alive_at_;
+  alive_at_ = now;
+  if (pause <= kPauseSec) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    settled_at_ = now + kSettleSec;
+    for (auto & [name, state] : metrics_) {
+      if (state.anomaly_start_time > 0.0) {
+        state.anomaly_start_time += pause;
+      }
+      state.last_sample_time = now;  // the wait for a late first sample is a gap as well
+    }
+  }
+  if (pause <= min_anomaly_duration_s_) {
+    return;
+  }
+  RCLCPP_ERROR(
+    get_logger(), "This node did not run for %.1fs. It missed what happened meanwhile.", pause);
+  helix_msgs::msg::FaultEvent msg;
+  msg.node_name = get_name();
+  msg.fault_type = "NETWORK";
+  msg.severity = 2;
+  msg.detail = std::string(get_name()) + " did not run for " + round_to_string(pause, 1) + "s";
+  msg.timestamp = system_time_now();
+  msg.context_keys = {"violation_type", "seconds"};
+  msg.context_values = {"not_running", round_to_string(pause, 3)};
+  if (fault_pub_ && fault_pub_->is_activated()) {
+    fault_pub_->publish(msg);
+  }
+}
+
 void AnomalyDetectorNode::process_sample(const std::string & metric_name, double value)
 {
   std::lock_guard<std::mutex> lock(data_mutex_);
@@ -202,6 +251,14 @@ void AnomalyDetectorNode::process_sample(const std::string & metric_name, double
       MetricState(static_cast<std::size_t>(window_size_))).first;
   }
   MetricState & state = it->second;
+
+  const double mono_now = steady_time_now();
+  if (mono_now < settled_at_) {
+    if (state.last_sample_time > 0.0 && mono_now - state.last_sample_time > kMaxSampleGapSec) {
+      state.anomaly_start_time = 0.0;
+    }
+    state.last_sample_time = mono_now;
+  }
 
   // Stale path: topic_rate_monitor emits NaN when the watched topic has no
   // samples in its rolling window. Z-score of NaN is NaN and fails every
@@ -218,7 +275,6 @@ void AnomalyDetectorNode::process_sample(const std::string & metric_name, double
     const int consecutive = state.consecutive;
 
     // Track duration: record when the anomaly streak started.
-    const double mono_now = steady_time_now();
     if (state.anomaly_start_time == 0.0) {
       state.anomaly_start_time = mono_now;
     }
@@ -260,8 +316,6 @@ void AnomalyDetectorNode::process_sample(const std::string & metric_name, double
   // Evaluate Z-score against the CURRENT window (before push), so a streak
   // of anomalies doesn't poison its own baseline, matches Python.
   const ZScoreResult r = state.stats.evaluate(value);
-
-  const double mono_now = steady_time_now();
 
   if (r.status == ZScoreStatus::kOk) {
     if (r.zscore > zscore_threshold_) {

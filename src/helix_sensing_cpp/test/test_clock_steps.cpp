@@ -171,6 +171,51 @@ TEST(ClockRollback, SecondFaultIsNotMuted)
   EXPECT_EQ(count_second({{35.0, -kHour}}), control);
 }
 
+// The same cases as in helix_core/test/test_clock_steps.py. The node is not spun:
+// the kernel's waits do not follow the clock that this file moves forward.
+class AfterAFreeze : public ::testing::TestWithParam<std::vector<double>>
+{
+protected:
+  void SetUp() override
+  {
+    node_ = std::make_shared<AnomalyDetectorNode>(rclcpp::NodeOptions());
+    node_->configure();
+    node_->activate();
+  }
+  void pass(double seconds)
+  {
+    g_advance_ns += static_cast<int64_t>(seconds * kNsPerSec);
+    node_->note_alive_for_test();
+  }
+  // Time in which the node ran, in steps short enough not to look like a pause.
+  void run_for(double seconds)
+  {
+    for (double t = 0.0; t < seconds; t += 0.1) {
+      pass(0.1);
+    }
+  }
+  void bad() {node_->process_sample_for_test("rate", std::nan(""));}
+
+  std::shared_ptr<AnomalyDetectorNode> node_;
+};
+
+TEST_P(AfterAFreeze, LateRedeliveryDoesNotLengthenAnAnomaly)
+{
+  bad();
+  for (double seconds : GetParam()) {
+    run_for(0.3);
+    pass(seconds);
+  }
+  run_for(3.0);
+  bad();
+  bad();
+  EXPECT_EQ(node_->fault_count_for_test(), 0u);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  Freezes, AfterAFreeze,
+  ::testing::Values(std::vector<double>{7.0}, std::vector<double>{7.0, 0.4}));
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

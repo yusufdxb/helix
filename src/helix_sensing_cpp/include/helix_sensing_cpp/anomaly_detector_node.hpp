@@ -59,6 +59,7 @@ public:
   // Exposed for tests so they don't need a live /diagnostics publisher.
   void process_sample_for_test(const std::string & metric_name, double value);
   std::size_t fault_count_for_test() const;
+  void note_alive_for_test() {note_alive();}
 
 private:
   struct MetricState
@@ -67,6 +68,7 @@ private:
     int consecutive = 0;
     double last_emit_time = 0.0;  // monotonic seconds, 0.0 == never
     double anomaly_start_time = 0.0;  // monotonic seconds, 0.0 == not active
+    double last_sample_time = 0.0;  // since a pause, 0.0 == none
     explicit MetricState(std::size_t win)
     : stats(win) {}
   };
@@ -75,6 +77,12 @@ private:
   void on_metric(const std_msgs::msg::Float64MultiArray::SharedPtr msg);
 
   void process_sample(const std::string & metric_name, double value);
+
+  // Call often and before handling a message. A gap means that this process was
+  // frozen. That time does not make an anomaly longer.
+  // Reported as a fault if it lasted longer than min_anomaly_duration_s. Mirrors
+  // spin() and AnomalyDetector.on_resumed() in Python; keep them in step.
+  void note_alive();
 
   void emit_anomaly_fault(
     const std::string & metric_name,
@@ -117,6 +125,10 @@ private:
   // Constructed in the constructor (mirrors the Python node, which builds
   // its Heartbeat in __init__), started/stopped by the activate transitions.
   std::unique_ptr<Heartbeat> heartbeat_;
+
+  double alive_at_ = 0.0;    // monotonic seconds
+  double settled_at_ = 0.0;  // before it, a sample may date from before a pause
+  rclcpp::TimerBase::SharedPtr alive_timer_;
 
   rclcpp::Clock system_clock_{RCL_SYSTEM_TIME};
 };

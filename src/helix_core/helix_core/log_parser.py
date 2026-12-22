@@ -16,6 +16,7 @@ from rcl_interfaces.msg import Log
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import spin
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -186,7 +187,7 @@ def main(args=None) -> None:
     rclpy.init(args=args)
     node = LogParser()
     try:
-        rclpy.spin(node)
+        spin(node, DEFAULT_DEDUP_WINDOW_SEC)
     except KeyboardInterrupt:
         pass
     finally:
