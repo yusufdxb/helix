@@ -18,6 +18,7 @@ from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from rclpy.timer import Timer
 from std_msgs.msg import String
 
+from helix_core.timebase import create_elapsed_timer
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -43,7 +44,7 @@ class HeartbeatMonitor(LifecycleNode):
         self.declare_parameter("miss_threshold", DEFAULT_MISS_THRESHOLD)
         self.declare_parameter("check_interval_sec", DEFAULT_CHECK_INTERVAL_SEC)
 
-        # node_name -> (last_seen_timestamp, consecutive_miss_count)
+        # node_name -> (last seen, monotonic; consecutive miss count)
         self._registry: Dict[str, Tuple[float, int]] = {}
         self._registry_lock: threading.Lock = threading.Lock()
         # Nodes for which a CRASH fault has already been emitted; prevents
@@ -80,11 +81,11 @@ class HeartbeatMonitor(LifecycleNode):
 
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         """Start check timer and health timer."""
-        self._check_timer = self.create_timer(
-            self._check_interval, self._check_heartbeats
+        self._check_timer = create_elapsed_timer(
+            self, self._check_interval, self._check_heartbeats
         )
-        self._health_timer = self.create_timer(
-            HEALTH_PUBLISH_INTERVAL_SEC, self._publish_health
+        self._health_timer = create_elapsed_timer(
+            self, HEALTH_PUBLISH_INTERVAL_SEC, self._publish_health
         )
         self.get_logger().info("HeartbeatMonitor activated.")
         return TransitionCallbackReturn.SUCCESS
@@ -118,7 +119,7 @@ class HeartbeatMonitor(LifecycleNode):
         node_name = msg.data.strip()
         if not node_name:
             return
-        now = time.time()
+        now = time.monotonic()
         with self._registry_lock:
             self._registry[node_name] = (now, 0)
         # If this node had been marked crashed, clear it so a future outage
@@ -131,7 +132,7 @@ class HeartbeatMonitor(LifecycleNode):
         Periodic check: if a node has been silent for > timeout_sec on
         `miss_threshold` consecutive checks, emit a CRASH FaultEvent (once).
         """
-        now = time.time()
+        now = time.monotonic()
         with self._registry_lock:
             snapshot = dict(self._registry)
 
@@ -183,7 +184,7 @@ class HeartbeatMonitor(LifecycleNode):
 
     def _publish_health(self) -> None:
         """Publish DiagnosticArray summarising GREEN/YELLOW/RED per known node."""
-        now = time.time()
+        now = time.monotonic()
         array = DiagnosticArray()
         array.header.stamp = self.get_clock().now().to_msg()
 

@@ -51,7 +51,7 @@ class AnomalyDetector(LifecycleNode):
         self._consecutive: Dict[str, int] = {}
         # metric_name -> monotonic time when anomaly streak started (None = not active)
         self._anomaly_start: Dict[str, float] = {}
-        # metric_name -> wall-clock time of the last emitted FaultEvent
+        # metric_name -> monotonic time of the last emitted FaultEvent
         self._last_emit: Dict[str, float] = {}
         self._data_lock: threading.Lock = threading.Lock()
 
@@ -193,8 +193,8 @@ class AnomalyDetector(LifecycleNode):
                         self._min_anomaly_duration_s <= 0.0
                         or elapsed >= self._min_anomaly_duration_s
                     ):
-                        if self._cooldown_expired(metric_name):
-                            self._last_emit[metric_name] = time.time()
+                        if self._cooldown_expired(metric_name, now):
+                            self._last_emit[metric_name] = now
                             self._emit_stale_fault(metric_name, consecutive)
                         else:
                             self.get_logger().debug(
@@ -242,8 +242,8 @@ class AnomalyDetector(LifecycleNode):
                                 self._min_anomaly_duration_s <= 0.0
                                 or elapsed >= self._min_anomaly_duration_s
                             ):
-                                if self._cooldown_expired(metric_name):
-                                    self._last_emit[metric_name] = time.time()
+                                if self._cooldown_expired(metric_name, now):
+                                    self._last_emit[metric_name] = now
                                     self._emit_anomaly_fault(
                                         metric_name, value, mean, std, zscore,
                                         consecutive,
@@ -274,13 +274,14 @@ class AnomalyDetector(LifecycleNode):
             # Always append after evaluating, keeps baseline from being poisoned
             window.append(value)
 
-    def _cooldown_expired(self, metric_name: str) -> bool:
+    def _cooldown_expired(self, metric_name: str, now: float) -> bool:
         """True when this metric may emit again.
 
         emit_cooldown_s <= 0.0 means legacy flood behavior: emit on every
         sample once the trigger streak is reached. Otherwise a metric emits
-        at most once per emit_cooldown_s. Wall clock (time.time()), matching
-        the C++ port's system_time_now() so the two gates agree.
+        at most once per emit_cooldown_s. ``now`` is monotonic, as in the C++
+        port: on the wall clock, a step back mutes the metric until the clock
+        catches up.
 
         Caller must hold self._data_lock.
         """
@@ -289,7 +290,7 @@ class AnomalyDetector(LifecycleNode):
         last = self._last_emit.get(metric_name)
         if last is None:
             return True
-        return (time.time() - last) >= self._emit_cooldown_s
+        return (now - last) >= self._emit_cooldown_s
 
     def _emit_anomaly_fault(
         self,

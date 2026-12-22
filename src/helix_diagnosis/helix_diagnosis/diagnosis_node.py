@@ -14,6 +14,7 @@ from typing import Optional
 
 import rclpy
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import ElapsedClock, create_elapsed_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_diagnosis.rules import STATE_IDLE, STATE_STOP_AND_HOLD, HintShape, evaluate
@@ -77,6 +78,7 @@ class DiagnosisNode(LifecycleNode):
     def __init__(self):
         super().__init__('helix_diagnosis_node')
         self._heartbeat = Heartbeat(self)
+        self._elapsed = ElapsedClock(self)
         self._sm = DiagnosisStateMachine()
         self._sub = None
         self._pub = None
@@ -91,7 +93,7 @@ class DiagnosisNode(LifecycleNode):
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.start()
         self._sub = self.create_subscription(FaultEvent, '/helix/faults', self._on_fault, 10)
-        self._tick_timer = self.create_timer(1.0 / TICK_HZ, self._on_tick)
+        self._tick_timer = create_elapsed_timer(self, 1.0 / TICK_HZ, self._on_tick)
         return super().on_activate(state)
 
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
@@ -104,16 +106,13 @@ class DiagnosisNode(LifecycleNode):
             self._tick_timer = None
         return super().on_deactivate(state)
 
-    def _now(self) -> float:
-        return self.get_clock().now().nanoseconds / 1e9
-
     def _on_fault(self, msg: FaultEvent) -> None:
-        hint_shape = self._sm.process_fault(msg, self._now())
+        hint_shape = self._sm.process_fault(msg, self._elapsed.now())
         if hint_shape is not None:
             self._publish(hint_shape)
 
     def _on_tick(self) -> None:
-        hint_shape = self._sm.tick(self._now())
+        hint_shape = self._sm.tick(self._elapsed.now())
         if hint_shape is not None:
             self._publish(hint_shape)
 

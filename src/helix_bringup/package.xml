@@ -15,6 +15,11 @@
   <depend>ros2launch</depend>
   <exec_depend>twist_mux</exec_depend>
 
+  <test_depend>helix_adapter</test_depend>
+  <test_depend>helix_diagnosis</test_depend>
+  <test_depend>helix_recovery</test_depend>
+  <test_depend>gcc</test_depend>
+
   <buildtool_depend>ament_python</buildtool_depend>
 
   <export>

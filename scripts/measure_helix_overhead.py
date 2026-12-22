@@ -121,8 +121,8 @@ def _check_for_collision() -> list:
     try:
         # ROS 2 graph discovery is asynchronous; give the probe a brief moment
         # to populate before snapshotting.
-        end = time.time() + 1.0
-        while time.time() < end:
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
             rclpy.spin_once(probe, timeout_sec=0.05)
         live = {name for name, _ns in probe.get_node_names_and_namespaces()}
     finally:
@@ -184,10 +184,10 @@ def run_measurement(duration_sec: int, with_adapter: bool, rules_path: str):
     print(f"  Adapter nodes: "
           f"{[n.get_name() for n in adapter_nodes] if adapter_nodes else 'disabled'}")
 
-    t_start = time.time()
-    while time.time() - t_start < duration_sec:
+    t_start = time.monotonic()
+    while time.monotonic() - t_start < duration_sec:
         sample = sample_process_resources(pid)
-        sample["elapsed_sec"] = round(time.time() - t_start, 1)
+        sample["elapsed_sec"] = round(time.monotonic() - t_start, 1)
         samples.append(sample)
         time.sleep(1.0)
 

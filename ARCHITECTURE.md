@@ -140,6 +140,17 @@ real `twist_mux` under total input dropout is still owed.
 only to damp STOP_AND_HOLD flapping; a state-clearing release must not be
 suppressible by the stop it is clearing. Regression tests cover this.
 
+### Durations never use the wall clock
+
+A robot's wall clock steps: NTP corrects it, or a board without an RTC battery
+boots in the past. Cooldowns, timeouts, clear windows and timers therefore run
+on the monotonic clock (`helix_core/timebase.py`). Under `use_sim_time`, the
+DIAGNOSE and RECOVER windows and the periodic timers follow `/clock` instead,
+so a replayed bag behaves as it did live, and a looping bag's backward jump
+counts as zero elapsed time. Heartbeats stay on the monotonic clock even then:
+a paused simulation is not a dead process. Message timestamps keep their
+existing wall or ROS time. `tests/test_clock_usage.py` enforces this.
+
 ## Hardware Validation Boundary
 
 Eight on-robot trials on a Unitree GO2 with a Jetson Orin NX (2026-04-03 to

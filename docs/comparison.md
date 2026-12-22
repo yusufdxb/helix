@@ -37,7 +37,7 @@ that too.
   should be flagged as debt rather than defended as a feature.
 - **The original heartbeat mechanism duplicated, worse, what
   `software_watchdogs` already does.** A hand-rolled `String` name on a
-  timer, counted against wall-clock elapsed time with a miss threshold, is a
+  timer, counted against elapsed time with a miss threshold, is a
   slower, chattier, less standard version of a DDS LIVELINESS lease. This
   was the explicit motivation for the liveliness work in this change (see
   below); it is not being claimed as new detection *capability*, only as a
@@ -73,7 +73,7 @@ detection *reachable*: nothing published on `/helix/heartbeat` in
 production before that, so CRASH detection was dead in every real
 deployment despite passing tests against the demo fault injector. That fix
 does not change *which mechanism* detects death: it is still a payload
-message on a timer, counted against wall-clock elapsed time.
+message on a timer, counted against elapsed time.
 
 Alongside this document, `helix_core/liveliness_beacon.py` and
 `helix_core/liveliness_monitor.py` add the DDS QoS liveliness path

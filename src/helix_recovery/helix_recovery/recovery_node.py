@@ -11,6 +11,7 @@ from typing import Dict, Optional
 import rclpy
 from geometry_msgs.msg import Twist
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import ElapsedClock, create_elapsed_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_msgs.msg import RecoveryAction, RecoveryHint
@@ -74,6 +75,7 @@ class RecoveryNode(LifecycleNode):
         self.declare_parameter('cooldown_seconds', 5.0)
         self.declare_parameter('allowed_actions', sorted(ALLOWED_ACTIONS))
 
+        self._elapsed = ElapsedClock(self)
         self._envelope: Optional[SafetyEnvelope] = None
         self._sub = None
         self._pub_cmd = None
@@ -107,7 +109,7 @@ class RecoveryNode(LifecycleNode):
         self._heartbeat.start()
         self._sub = self.create_subscription(RecoveryHint, '/helix/recovery_hints', self._on_hint, 10)
         # Publish-timer is idle until _current_action set to STOP.
-        self._publish_timer = self.create_timer(1.0 / PUBLISH_HZ, self._on_publish_tick)
+        self._publish_timer = create_elapsed_timer(self, 1.0 / PUBLISH_HZ, self._on_publish_tick)
         return super().on_activate(state)
 
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
@@ -139,7 +141,8 @@ class RecoveryNode(LifecycleNode):
         """Release resources on shutdown from any lifecycle state."""
         return self.on_cleanup(state)
 
-    def _now(self) -> float:
+    def _stamp(self) -> float:
+        """ROS time for the audit message; not for measuring durations."""
         return self.get_clock().now().nanoseconds / 1e9
 
     def _on_hint(self, msg: RecoveryHint) -> None:
@@ -148,7 +151,7 @@ class RecoveryNode(LifecycleNode):
         # R4 -> CRASH). R2 emits RESUME, which the envelope exempts from
         # cooldown, so its key is never consulted.
         fault_type = _rule_to_fault_type(msg.rule_matched)
-        result = self._envelope.evaluate(msg.suggested_action, fault_type, self._now())
+        result = self._envelope.evaluate(msg.suggested_action, fault_type, self._elapsed.now())
         self._audit(msg, result)
         if not result.publish:
             return
@@ -167,7 +170,7 @@ class RecoveryNode(LifecycleNode):
         msg.fault_id = hint.fault_id
         msg.action = hint.suggested_action
         msg.status = result.status
-        msg.timestamp = self._now()
+        msg.timestamp = self._stamp()
         msg.reason = result.reason
         self._pub_audit.publish(msg)
         self.get_logger().info(f'audit: {msg.action} {msg.status} {msg.reason}')

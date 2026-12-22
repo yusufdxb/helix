@@ -16,6 +16,7 @@ Parameters:
 """
 import rclpy
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import create_elapsed_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray, String
 
@@ -89,7 +90,7 @@ class JsonStateParser(LifecycleNode):
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.start()
         period = float(self.get_parameter("publish_period_sec").value)
-        self._timer = self.create_timer(period, self._publish)
+        self._timer = create_elapsed_timer(self, period, self._publish)
         self.get_logger().info("JsonStateParser activated.")
         return TransitionCallbackReturn.SUCCESS
 

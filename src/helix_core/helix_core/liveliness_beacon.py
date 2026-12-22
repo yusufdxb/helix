@@ -43,6 +43,8 @@ from rclpy.qos import (
 )
 from std_msgs.msg import Empty
 
+from helix_core.timebase import create_steady_timer
+
 # Cyclone DDS gotcha (ros-safety/software_watchdogs README): the lease
 # duration is compared against wall-clock gaps between assert_liveliness()
 # calls, so it must be comfortably larger than the assert period or normal
@@ -112,8 +114,8 @@ class LivelinessBeacon:
 
     def start(self) -> None:
         if self._timer is None:
-            self._timer = self._node.create_timer(
-                self._assert_period_sec, self._assert
+            self._timer = create_steady_timer(
+                self._node, self._assert_period_sec, self._assert
             )
 
     def stop(self) -> None:

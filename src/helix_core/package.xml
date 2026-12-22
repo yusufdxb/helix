@@ -14,6 +14,7 @@
   <depend>helix_msgs</depend>
   <depend>lifecycle_msgs</depend>
 
+  <test_depend>rosgraph_msgs</test_depend>
   <test_depend>pytest</test_depend>
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

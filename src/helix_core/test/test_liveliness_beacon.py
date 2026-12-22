@@ -16,6 +16,7 @@ from helix_core.liveliness_beacon import (
     build_liveliness_qos,
     liveliness_topic_for,
 )
+from rclpy.clock import ClockType
 from rclpy.qos import LivelinessPolicy
 
 
@@ -57,7 +58,8 @@ class FakeNode:
         self.publisher = FakePublisher()
         return self.publisher
 
-    def create_timer(self, period, callback):
+    def create_timer(self, period, callback, clock=None):
+        assert clock is not None and clock.clock_type == ClockType.STEADY_TIME
         timer = FakeTimer(period, callback)
         self.timers.append(timer)
         return timer

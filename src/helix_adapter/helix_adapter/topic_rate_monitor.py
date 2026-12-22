@@ -15,6 +15,7 @@ Parameters:
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import create_elapsed_timer
 from nav_msgs.msg import Odometry
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -112,7 +113,7 @@ class TopicRateMonitor(LifecycleNode):
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.start()
         period = float(self.get_parameter("publish_period_sec").value)
-        self._timer = self.create_timer(period, self._publish)
+        self._timer = create_elapsed_timer(self, period, self._publish)
         self.get_logger().info("TopicRateMonitor activated.")
         return TransitionCallbackReturn.SUCCESS
 

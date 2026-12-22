@@ -19,6 +19,7 @@ end-to-end system tests. No actual robot hardware is involved.
 - **Adapter bridges**: rate-window, JSON state, and pose-drift monitors that feed `/helix/metrics`
 - **Diagnosis tier**: the pure `rules` functions (R1-R4) and the `DiagnosisStateMachine` (IDLE / STOP_AND_HOLD transitions, RESUME clear window)
 - **Recovery tier**: the pure `SafetyEnvelope` (enable flag, allowlist, per-fault cooldown, RESUME cooldown exemption) and `RecoveryNode` lifecycle / hint handling, including `RecoveryHint` consumption and zero-twist publication
+- **Clock steps**: every cooldown, timeout and clear window must give the same output with the wall clock stepped back, forward and repeatedly as with a steady one; a real-process test steps the clock under the running nodes and checks that every timer keeps firing
 - **Explanation tier**: the deterministic template formatter and the local-LLM client (HTTP layer mocked)
 
 ### What Is Not Covered

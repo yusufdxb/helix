@@ -28,6 +28,16 @@ As of Trial 8 (2026-04-23), `helix_diagnosis` produces `RecoveryHint` messages a
 
 Scope of the Trial 8 result: the Trial 8 (2026-04-23) GO2 graph had 0 downstream subscribers on `/helix/cmd_vel`, so STOP_AND_HOLD published zero-twist into a void and did not physically command the robot. The current source includes a `twist_mux` fallback, a canonical closed-loop launch path, and an offline bag validator that requires both muxed zero commands and odometry-confirmed stopping. Those paths have unit-level validation only. A new physical run must still prove the installed graph, the command handoff, and the robot's response before HELIX can be described as a physical safety intervention.
 
+## Wall-Clock Steps in twist_mux
+
+HELIX's own timing does not depend on the wall clock, but the `twist_mux`
+package it hands commands to (tested: 4.3.0, Humble) times out its inputs on the node
+clock. In a software test, a one-hour step back made an input that had already
+timed out count as fresh again: an idle `/teleop/cmd_vel` (priority 200) then
+masked HELIX's zero-velocity stop. Set the robot's clock before starting the
+stack and avoid stepping it while running (for example, let chrony slew), or
+restart `twist_mux` after a step.
+
 ## No End-to-End Field Deployment
 
 The system has not been tested under real operational conditions. There is no evidence of sustained operation, no measurement of false alarm rates over extended periods, and no evaluation under the environmental disturbances (terrain variation, payload changes, weather, network instability) that characterize field robotics.

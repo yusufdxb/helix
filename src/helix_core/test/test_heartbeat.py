@@ -5,6 +5,7 @@ reports CRASH for a node it has already seen alive on /helix/heartbeat.
 """
 import pytest
 from helix_core.heartbeat import DEFAULT_PERIOD_SEC, HEARTBEAT_TOPIC, Heartbeat
+from rclpy.clock import ClockType
 
 
 class FakeTimer:
@@ -38,7 +39,8 @@ class FakeNode:
         self.publisher = FakePublisher()
         return self.publisher
 
-    def create_timer(self, period, callback):
+    def create_timer(self, period, callback, clock=None):
+        assert clock is not None and clock.clock_type == ClockType.STEADY_TIME
         timer = FakeTimer(period, callback)
         self.timers.append(timer)
         return timer
