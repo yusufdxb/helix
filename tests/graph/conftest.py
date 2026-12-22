@@ -20,16 +20,10 @@ import rclpy
 from ament_index_python.packages import get_package_prefix
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from rclpy.utilities import get_rmw_implementation_identifier
 
 HERE = Path(__file__).resolve().parent
 _domains = itertools.count(os.getpid())
-if get_rmw_implementation_identifier() == "rmw_fastrtps_cpp":
-    # ROS_LOCALHOST_ONLY would make the rmw add shared memory again; this profile is loopback only by itself.
-    os.environ["ROS_LOCALHOST_ONLY"] = "0"
-    os.environ["FASTRTPS_DEFAULT_PROFILES_FILE"] = str(HERE / "fastdds_udp_loopback.xml")
-else:
-    os.environ["ROS_LOCALHOST_ONLY"] = "1"
+os.environ["ROS_LOCALHOST_ONLY"] = "1"
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -121,7 +115,7 @@ class Graph:
         log = open(self.tmp / f"{name}.{len(self.procs)}.log", "w")
         p = subprocess.Popen([str(a) for a in argv], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                              preexec_fn=die_with_pytest,
-                             env={k: v for k, v in {**self.env, **(env or {})}.items() if v is not None})
+                             env={**self.env, **(env or {})})
         p.log = Path(log.name)
         self.procs.append(p)
         return p

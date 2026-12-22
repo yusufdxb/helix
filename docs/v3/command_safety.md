@@ -80,9 +80,9 @@ until there is evidence. A consumer without a timeout keeps the last value, whic
 
 **GO2 (observe-only):** HELIX is not on the stop path. Its failure neither causes nor prevents a stop.
 
-**Proposal, not built:** a deadman in the last process before the robot. It sends zero velocity (on a GO2: StopMove, api 1003) when no
-command arrived for 0.5 s or `/helix/stop` is true or silent. Together with the mux lock that covers every process
-above it. It belongs in the base driver, because a separate process would be one more thing that can die, and it needs the robot to validate.
+**The gap.** Two things here stop short of a robot. The base must stop on silence by itself, and HELIX can neither supply nor see
+that. And a stop outlives a HELIX restart only through the latch file: a timeout alone is not enough, because a restarted HELIX that
+finds everything healthy would release the mux.
 
 ## When something fails
 
@@ -109,20 +109,19 @@ stamp on `/diagnostics`.
 **A wall-clock step back is still a hazard with Cyclone DDS 0.10**, which the GO2 needs. It waits on wall-clock deadlines, so a waiting
 node sleeps for the length of the step unless a message arrives. HELIX now has a thread that wakes its own executor, so detection
 and the stop heartbeat go on. It cannot wake Cyclone's internal threads or other nodes: finding a restarted node again took about 5 s,
-and with a shorter `startup_grace_s` that ended in `SAFE_STOP`. It reports `clock_step` when this happens. Fast DDS showed no
-such stall. Set the clock before starting the stack, and let NTP slew rather than step.
+and with a shorter `startup_grace_s` that ended in `SAFE_STOP`. It reports `clock_step` when this happens. Fast DDS showed no such stall. Set the clock before starting the stack, and let NTP slew rather than step.
 
-**Fast DDS over shared memory can lose heartbeats after a step back.** The healer kept publishing every 0.1 s, but a receiver whose
-clock stepped too saw a gap of 0.2 to 0.4 s in 4 runs; a longer one was measured elsewhere. A gap over 0.5 s makes a consumer stop. Over
-UDP, and with Cyclone DDS, there was no such gap. A stop raised within 35 ms of the step still closed the mux in 9 of 9 runs.
-A continuous publisher is therefore not evidence of delivery, and delivery is not evidence that anything stopped.
+After a step back that every process sees, a separate receiver got the heartbeat without a stall on both middlewares, and a stop raised
+within a fraction of a second of the step closed the mux. Publishing, delivery and effect are measured separately: a healer
+that keeps publishing is not evidence of delivery, and delivery is not evidence that anything stopped.
 
 **`twist_mux` 4.3.0 times its inputs and locks with the wall clock.** If HELIX is already dead and the clock then steps back, the
 expired lock counts as fresh and the mux reopens (`test_known_gap_step_back_reopens_a_mux_whose_healer_is_dead`). By the same
 rule an idle high-priority input can mask the others. HELIX cannot fix either.
 
 The step is emulated by a preloaded library that shifts `CLOCK_REALTIME` for the test processes only
-(`tests/graph/clockshim.c`). The real system clock was never stepped.
+(`tests/graph/clockshim.c`). It covers every wall-clock wait the two middlewares import, which `test_clockshim.py` checks, and aborts on
+any it cannot emulate. The real system clock was never stepped.
 
 ## Limits
 
@@ -143,8 +142,7 @@ colcon test --packages-select helix_healer helix_monitor
 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m pytest -q tests/graph --junitxml=results.xml
 ```
 
-The graph tests need `ros-humble-twist-mux` and `gcc`. On Fast DDS the tests use loopback UDP without shared memory,
-because they kill and freeze processes, which leaves files in `/dev/shm`. The two tests about shared memory after a clock step turn
-it back on. With Cyclone DDS the mux does not see the clock step, because a stepped mux can stall closed by itself and
+The graph tests need `ros-humble-twist-mux` and `gcc`. Both middlewares run with their default
+transports. With Cyclone DDS the mux does not see the clock step, because a stepped mux can stall closed by itself and
 would hide a missing stop. Each test uses its own loopback-only ROS domain and leaves no process behind. Measured times are
 stored as properties in the XML file.

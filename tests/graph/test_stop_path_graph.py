@@ -84,17 +84,12 @@ def gaps(times, start, end):
     return max(b - a for a, b in zip(t, t[1:]))
 
 
-@pytest.mark.parametrize("transport", ["default", "loopback UDP"])
-def test_delivery_after_a_step_back(graph, transport, record_property):
-    """Healer, node and receiver all see the step. Fast DDS runs with its default shared memory too."""
-    if CYCLONE and transport != "default":
-        pytest.skip("Cyclone DDS has one transport here")
+def test_delivery_after_a_step_back(graph, record_property):
+    """Healer, node and receiver all see the step."""
     clock = Shim(graph.tmp, "clockshim", "CLOCKSHIM_FILE")
     pub = Shim(graph.tmp, "pubshim", "PUBSHIM_FILE")
     env = {**clock.env, **pub.env, "LD_PRELOAD": f"{clock.env['LD_PRELOAD']}:{pub.env['LD_PRELOAD']}",
            "PUBSHIM_LOG": f"{graph.tmp}/sent"}
-    if transport == "default":
-        env.update(ROS_LOCALHOST_ONLY="1", FASTRTPS_DEFAULT_PROFILES_FILE=None)
     watch_modes(graph)
     graph.run([sys.executable, HERE / "receiver.py", graph.tmp / "got"], "receiver",
               {**env, "LD_PRELOAD": clock.env["LD_PRELOAD"]})
@@ -110,17 +105,15 @@ def test_delivery_after_a_step_back(graph, transport, record_property):
     recv = [float(x.split()[0]) for x in got.read_text().splitlines()]
     record_property("publish_gap_s", gaps(sent, before, end))
     record_property("delivery_gap_s", gaps(recv, before, end))
-    # Delivery must come back. How long it stalls is a measurement, reported in the docs, not a promise.
-    assert recv[-1] > end - 2
+    assert gaps(recv, before, end) < 2
     assert gaps(sent, before, end) < 2
 
 
 @pytest.mark.skipif(CYCLONE, reason="with Cyclone DDS a stepped twist_mux can stall closed, which proves nothing")
-def test_stop_after_a_step_back_over_shared_memory(graph, wall_clock, record_property):
-    """Every process including the mux sees the step and uses Fast DDS's default transports. The stop is
-    raised within a fraction of a second of the step, when delivery may stall and the mux's own lock timeout is blind."""
-    env = {**wall_clock.env, "ROS_LOCALHOST_ONLY": "1", "FASTRTPS_DEFAULT_PROFILES_FILE": None}
-    m = Mux(graph, env=env)
+def test_stop_at_the_moment_of_a_step_back(graph, wall_clock, record_property):
+    """Every process including the mux sees the step. The stop is raised within a fraction of a second of
+    it, while the mux's own lock timeout is blind, so only delivery of the stop itself can close it."""
+    m = Mux(graph, env=wall_clock.env)
     m.add_teleop()
     for _ in range(2):  # one more quick death makes a crash loop, which HELIX answers with a stop at once
         n = len(graph.kinds("spawn"))

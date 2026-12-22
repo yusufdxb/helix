@@ -68,6 +68,7 @@ jobs:
         run: |
           . /opt/ros/humble/setup.sh
           . install/setup.sh
+          python3 -m pytest -q tests/graph/test_clockshim.py
           for rmw in rmw_cyclonedds_cpp rmw_fastrtps_cpp; do
             RMW_IMPLEMENTATION=$rmw python3 -m pytest -q -rs tests/graph/test_healer_graph.py tests/graph/test_stop_path_graph.py
           done
