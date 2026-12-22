@@ -1,9 +1,11 @@
 /* LD_PRELOAD shim over rcl_publish. The int64 in $PUBSHIM_FILE selects what happens to messages on
- * /helix/stop: 0 normal, 1 return an error, 2 block for 3 s first. */
+ * /helix/stop: 0 normal, 1 return an error, 2 block for 3 s first. With $PUBSHIM_LOG set, the monotonic
+ * time of every publish on that topic that returned OK is appended there. */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -31,11 +33,21 @@ int rcl_publish(const void *pub, const void *msg, void *alloc) {
     real = dlsym(RTLD_NEXT, "rcl_publish");
     topic = dlsym(RTLD_NEXT, "rcl_publisher_get_topic_name");
   }
+  if (strcmp(topic(pub), "/helix/stop")) return real(pub, msg, alloc);
   const int64_t m = mode();
-  if (m && !strcmp(topic(pub), "/helix/stop")) {
-    if (m == 1) return 1; /* RCL_RET_ERROR */
+  if (m == 1) return 1; /* RCL_RET_ERROR */
+  if (m == 2) {
     struct timespec t = {3, 0};
     nanosleep(&t, NULL);
   }
-  return real(pub, msg, alloc);
+  const int rc = real(pub, msg, alloc);
+  const char *log = getenv("PUBSHIM_LOG");
+  FILE *f = log && rc == 0 ? fopen(log, "a") : NULL;
+  if (f) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    fprintf(f, "%.6f\n", t.tv_sec + t.tv_nsec * 1e-9);
+    fclose(f);
+  }
+  return rc;
 }
