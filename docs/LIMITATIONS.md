@@ -88,7 +88,8 @@ CycloneDDS, the robot's RMW, waits on the wall clock in two places.
   HELIX's Python nodes wake themselves. The C++ anomaly detector does not: it
   wakes on every metric, but its heartbeat can pause if no metrics arrive.
 - **CycloneDDS's own threads** stop for about the size of the step. Processes can
-  then lose each other for about 6 s, some time after the step.
+  then lose each other for about 6 s. That starts about 6.5 s plus the size of the
+  step after it.
 
 The second was measured with real clock steps in a virtual machine, with plain ROS 2
 publishers and subscribers and no HELIX code
