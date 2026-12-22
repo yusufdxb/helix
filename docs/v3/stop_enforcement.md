@@ -170,6 +170,8 @@ mux is silent, and this driver ignores silence. All cases: [`eval/gate/results/r
   motion after a neutral command and a release. Most baseline failures above are repeated in all 6 runs of their case. The baselines were not designed for these criteria: the 0.35 s allowed for a stop
   is shorter than a 0.5 s deadman, so read the table, not a pass count, for them.
 - **Oldest command acted on** where driving was allowed: 0.31 s after a failure of navigation or the mux, against 2.2 s in the same cases with the hold driver before.
+- **Two supervisors**, of which the one that asked for the stop dies while the other says "no stop" (added later, 6 runs per architecture, [`report_two_supervisors.md`](../../eval/gate/results/report_two_supervisors.md)):
+  `main` drives again, `lock` drives again or never stops, the gate stays shut.
 - **A driver that wakes from a freeze** first works through its own queue. It acted on an old command for under 0.01 s before it reached the stop. The gate cannot prevent that.
 - **An earlier complete comparison missed the criterion in one of 375 runs** (commit `ad4c30c`): after six steps back of the clock with Cyclone DDS the release
   tool did not find the gate. The robot stood still. Repeated alone it happened in 2 of 24 runs. Waiting longer did not help, a new process did, so the tool now makes a new participant
@@ -195,6 +197,7 @@ users will notice is another one: a release after every start, and after every r
 ```bash
 python3 eval/gate/matrix.py --out matrix.jsonl --repeat 3                                      # about 45 min
 python3 eval/gate/matrix.py --out normal.jsonl --repeat 5 --case "cruise, no fault" --length 60
+python3 eval/gate/matrix.py --out two.jsonl --repeat 3 --case "second supervisor"
 python3 eval/gate/report.py eval/gate/results/matrix.jsonl.gz                                  # regenerates report.md
 ```
 
