@@ -1,0 +1,21 @@
+name: Recording guard
+
+# Every branch and tag, not only main: whatever is pushed is already public.
+on:
+  push:
+    branches: ["**"]
+    tags: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  raw_recordings:
+    name: No raw recordings or large files
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/check_raw_recordings.py --ci
