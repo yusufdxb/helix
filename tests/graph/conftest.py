@@ -1,10 +1,12 @@
 """Real processes on an isolated, localhost-only ROS graph. No hardware, no other machine."""
 
+import fcntl
 import itertools
 import os
 import signal
 import struct
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,17 +23,38 @@ os.environ["ROS_LOCALHOST_ONLY"] = "1"
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
-def free_domain() -> int:
-    """A domain with no DDS socket open on this machine: leftovers or other users would join our graph."""
+def free_domain():
+    """(domain, lock file). No DDS socket may be open in it on this machine, because a leftover process
+    would answer in place of ours, and the lock keeps parallel test runs out until the test ends."""
     used = set()
     for f in ("/proc/net/udp", "/proc/net/udp6"):
         for line in Path(f).read_text().splitlines()[1:]:
             used.add((int(line.split()[1].rsplit(":", 1)[1], 16) - 7400) // 250)
     for _ in range(100):
         d = 1 + next(_domains) % 100
-        if d not in used:
-            return d
+        if d in used:
+            continue
+        lock = open(f"{tempfile.gettempdir()}/helix_test_domain_{d}.lock", "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            lock.close()
+            continue
+        return d, lock
     raise RuntimeError("no free ROS domain")
+
+
+def descendants(tag: str) -> list[int]:
+    """Every live process started by the test with this tag, found by its inherited environment."""
+    out = []
+    for d in Path("/proc").iterdir():
+        try:
+            if (d.name.isdigit() and f"HELIX_TEST={tag}".encode() in (d / "environ").read_bytes().split(b"\0")
+                    and (d / "stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"):
+                out.append(int(d.name))
+        except OSError:
+            pass
+    return out
 
 
 def exe(pkg: str, name: str) -> str:
@@ -43,8 +66,8 @@ class Graph:
 
     def __init__(self, tmp: Path):
         self.tmp = tmp
-        self.domain = free_domain()
-        self.env = dict(os.environ, ROS_DOMAIN_ID=str(self.domain))
+        self.domain, self.lock = free_domain()
+        self.env = dict(os.environ, ROS_DOMAIN_ID=str(self.domain), HELIX_TEST=str(tmp))
         self.procs: list[subprocess.Popen] = []
         self.seen: dict[str, list] = {}
         self.ctx = rclpy.Context()
@@ -104,53 +127,66 @@ class Graph:
         return [e for e in self.events() if e["kind"] in kinds]
 
     def close(self) -> None:
-        for p in self.procs:
-            for s in (signal.SIGCONT, signal.SIGTERM):
-                try:
-                    os.killpg(p.pid, s)
-                except ProcessLookupError:
-                    pass
-        for p in self.procs:
-            try:
-                p.wait(5)
-            except subprocess.TimeoutExpired:
-                os.killpg(p.pid, signal.SIGKILL)
-                p.wait(5)
-        # Managed nodes run in their own process groups: anything still carrying our directory goes too.
-        me = os.getpid()
-        for d in Path("/proc").iterdir():
-            try:
-                if d.name.isdigit() and int(d.name) != me and str(self.tmp).encode() in (d / "cmdline").read_bytes():
-                    os.kill(int(d.name), signal.SIGKILL)
-            except (OSError, ValueError):
-                pass
-        self.ex.shutdown()
-        self.node.destroy_node()
-        rclpy.shutdown(context=self.ctx)
+        """Leaves nothing behind, whether the test passed or not. Raises if it cannot."""
+        try:
+            for p in self.procs:
+                for sig in (signal.SIGCONT, signal.SIGTERM):
+                    try:
+                        os.killpg(p.pid, sig)
+                    except ProcessLookupError:
+                        pass
+            end = time.monotonic() + 10
+            while (left := descendants(str(self.tmp))) and time.monotonic() < end:
+                if time.monotonic() > end - 6:
+                    for pid in left:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                for p in self.procs:
+                    p.poll()
+                time.sleep(0.05)
+            assert not left, f"processes left running: {left}"
+        finally:
+            self.ex.shutdown()
+            self.node.destroy_node()
+            rclpy.shutdown(context=self.ctx)
+            self.lock.close()
 
 
 @pytest.fixture
 def graph(tmp_path):
     g = Graph(tmp_path)
-    yield g
-    g.close()
+    try:
+        yield g
+    finally:
+        g.close()
 
 
-class WallClock:
-    """Steps the wall clock of the processes started with .env."""
+class Shim:
+    """A preloaded library steered through one int64 in a shared file."""
 
-    def __init__(self, tmp: Path):
-        so = tmp / "clockshim.so"
-        subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-o", str(so), str(HERE / "clockshim.c"), "-ldl"], check=True)
-        self.file = tmp / "offset"
+    def __init__(self, tmp: Path, source: str, var: str):
+        so = tmp / f"{source}.so"
+        subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-o", str(so), str(HERE / f"{source}.c"), "-ldl"], check=True)
+        self.file = tmp / f"{source}.value"
         self.file.write_bytes(struct.pack("<q", 0))
-        self.env = {"LD_PRELOAD": str(so), "CLOCKSHIM_FILE": str(self.file)}
+        self.env = {"LD_PRELOAD": str(so), var: str(self.file)}
 
-    def step(self, seconds: float) -> None:
+    def set(self, value: int) -> None:
         with open(self.file, "r+b") as f:  # in place: the processes have this inode mapped
-            f.write(struct.pack("<q", int(seconds * 1e9)))
+            f.write(struct.pack("<q", value))
 
 
 @pytest.fixture
 def wall_clock(tmp_path):
-    return WallClock(tmp_path)
+    """Steps the wall clock of the processes started with .env."""
+    s = Shim(tmp_path, "clockshim", "CLOCKSHIM_FILE")
+    s.step = lambda seconds: s.set(int(seconds * 1e9))
+    return s
+
+
+@pytest.fixture
+def stop_publisher(tmp_path):
+    """Makes publishing on /helix/stop fail (1) or block for 3 s (2) in the processes started with .env."""
+    return Shim(tmp_path, "pubshim", "PUBSHIM_FILE")

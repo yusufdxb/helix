@@ -43,6 +43,7 @@ HELIX has no consumer of its own. By configuration:
   timeout and the highest priority. A locked mux publishes *nothing*, not zero, so **the base must stop by itself when `/cmd_vel` goes
   silent**. HELIX watches the declared command topic and reports `stop_effective`, or `STOP NOT EFFECTIVE` if a nonzero `Twist` still
   passes 0.5 s after the stop. That checks the command, not the motion of the robot.
+  No launch file in this repository starts a mux. One that does must load this lock.
 - **No mux**: whatever drives the robot must subscribe to `/helix/stop` with a timeout. If nothing subscribes, HELIX says so in
   `/diagnostics` and logs an error when it stops.
 - **GO2** (`go2_orin.spec`): observe-only. HELIX sends no stop at all, and stops remain the job of the robot's own safety chain.
@@ -62,6 +63,7 @@ start HELIX. The bare node has no default file and warns about it. Give each hea
 | Healer restarted | `STARTING` until the critical nodes are proven; a latched stop stays latched |
 | Healer frozen, then resumed | the lost time is not held against any node; after 2 s or more, outputs get the startup grace again |
 | Two healers | both assert stop while they see each other |
+| Publishing `/helix/stop` fails or blocks | the consumer times out; another thread reports `heartbeat_stalled` to stderr and the event log |
 | Backup fails to start | `SAFE_STOP` |
 | Critical node starved by a node nobody will repair | `SAFE_STOP` after `window_s` |
 | Launcher of an adopted critical node exits | back to `STARTING`, stop asserted |

@@ -142,6 +142,7 @@ bool twist_moves(const rclcpp::SerializedMessage& m) {
 
 using ParamMap = std::map<std::string, rcl_interfaces::msg::ParameterValue>;
 constexpr double kStopHz = 10.0;    // /helix/stop heartbeat; a consumer should time out at 0.5 s
+constexpr double kBeatLateS = 0.5;
 constexpr double kStopEffectS = 0.5; // a stop must have silenced or zeroed every command topic by then
 constexpr double kResettleS = 2.0;  // a healer frozen for longer than this rediscovers the graph
 constexpr double kConflictS = 30.0;  // two endpoints of allowed owners for longer than a dead one lingers in DDS
@@ -418,16 +419,15 @@ class Healer : public rclcpp::Node {
     graph_ = create_wall_timer(500ms, [this] { refresh_graph(); });
     res_ = create_wall_timer(std::chrono::duration<double>(p.resource_period_s), [this] { sample_resources(); });
     diag_ = create_wall_timer(1s, [this] { publish_diagnostics(); });
-    beat_ = create_wall_timer(std::chrono::duration<double>(1.0 / kStopHz), [this] {
-      publish_mode();
-      check_stop_effect();
-    });
+    beat_ = create_wall_timer(std::chrono::duration<double>(1.0 / kStopHz), [this] { publish_mode(); });
+    effect_ = create_wall_timer(100ms, [this] { check_stop_effect(); });
     // Cyclone DDS waits on a wall-clock deadline, so after a wall-clock step back the executor sleeps
     // until the clock has caught up, and the detector and the stop heartbeat sleep with it. This
     // thread keeps its own monotonic time and wakes an executor that has missed its ticks.
     wake_ = std::jthread([this, late = std::chrono::duration<double>(std::max(0.1, 3.0 / p.tick_hz))](std::stop_token st) {
       while (!st.stop_requested()) {
         std::this_thread::sleep_for(50ms);
+        watch_beat();
         if (rclcpp::ok() && std::chrono::steady_clock::now() - last_tick_.load() > late)
           get_node_base_interface()->get_default_callback_group()->trigger_notify_guard_condition();
       }
@@ -500,16 +500,39 @@ class Healer : public rclcpp::Node {
   // Called on every change and at kStopHz. The lock spans reading the state and publishing it, so a
   // repair thread's stop can never be overtaken by an older "no stop".
   void publish_mode() {
+    // The stop goes first and a failed publish does not end the process: the next beat tries again,
+    // and until one succeeds watch_beat() reports it from another thread and the consumer times out.
     std::lock_guard lk(mode_mu_);
-    if (const auto m = mode_->text(); m != last_mode_) {
-      std_msgs::msg::String s;
-      s.data = last_mode_ = m;
-      mode_pub_->publish(s);
+    try {
+      if (stop_pub_) {
+        std_msgs::msg::Bool b;
+        b.data = mode_->stop_asserted() || rival_stop_;
+        stop_pub_->publish(b);
+        last_beat_ = std::chrono::steady_clock::now();
+      }
+      if (const auto m = mode_->text(); m != last_mode_) {
+        std_msgs::msg::String s;
+        s.data = m;
+        mode_pub_->publish(s);
+        last_mode_ = m;
+      }
+    } catch (const std::exception& e) {
+      fprintf(stderr, "helix_healer: publishing the stop failed: %s\n", e.what());
     }
-    if (!stop_pub_) return;
-    std_msgs::msg::Bool b;
-    b.data = mode_->stop_asserted() || rival_stop_;
-    stop_pub_->publish(b);
+  }
+
+  // Runs on the wake thread, so it still works when the publishing thread is blocked. For the same
+  // reason it writes to stderr and the event file only, never through a publisher.
+  void watch_beat() {
+    if (!stop_pub_ || !rclcpp::ok()) return;
+    const double age = std::chrono::duration<double>(std::chrono::steady_clock::now() - last_beat_.load()).count();
+    const bool stalled = age > kBeatLateS;
+    if (stalled == beat_stalled_) return;
+    beat_stalled_ = stalled;
+    const std::string what = stalled ? "no /helix/stop heartbeat left this node for over 0.5 s; consumers must treat that as a stop"
+                                     : "the /helix/stop heartbeat is back";
+    fprintf(stderr, "helix_healer: %s\n", what.c_str());
+    log_event({now(), "helix_healer", stalled ? "heartbeat_stalled" : "heartbeat_ok", hh::Fault::None, hh::Action::None, 0, what});
   }
 
   void latch_stop(const std::string& what) {
@@ -551,7 +574,7 @@ class Healer : public rclcpp::Node {
     });
   }
 
-  void emit(const hh::Event& e) {
+  void log_event(const hh::Event& e) {
     if (events_.is_open()) {
       std::lock_guard lk(log_mu_);
       events_ << std::fixed;
@@ -561,6 +584,10 @@ class Healer : public rclcpp::Node {
               << ",\"detail\":\"" << jesc(e.detail) << "\"}\n";
       events_.flush();
     }
+  }
+
+  void emit(const hh::Event& e) {
+    log_event(e);
     helix_msgs::msg::HealEvent m;
     m.t = e.t;
     m.node = e.node;
@@ -1894,6 +1921,8 @@ class Healer : public rclcpp::Node {
   std::map<std::string, Owner> owners_;  // executor thread only
   mutable hh::PauseClock clock_{0.5};    // longer than two of the slowest ticks (5 Hz)
   std::atomic<std::chrono::steady_clock::time_point> last_tick_{std::chrono::steady_clock::now()};
+  std::atomic<std::chrono::steady_clock::time_point> last_beat_{std::chrono::steady_clock::now()};  // last published stop
+  bool beat_stalled_ = false;  // wake thread only
   std::jthread wake_;
   double paused_seen_ = 0;
   double wall_offset_ = 0;  // wall minus steady clock at the last tick
@@ -1959,7 +1988,7 @@ class Healer : public rclcpp::Node {
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr stop_pub_;
   rclcpp::Publisher<helix_msgs::msg::HealEvent>::SharedPtr ev_pub_;
   rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr diag_pub_;
-  rclcpp::TimerBase::SharedPtr tick_, graph_, res_, diag_, beat_;
+  rclcpp::TimerBase::SharedPtr tick_, graph_, res_, diag_, beat_, effect_;
 };
 
 int main(int argc, char** argv) {
