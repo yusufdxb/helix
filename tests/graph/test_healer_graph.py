@@ -20,10 +20,12 @@ from geometry_msgs.msg import Twist
 from rcl_interfaces.srv import SetParametersAtomically
 from rclpy.parameter import Parameter
 from rclpy.qos import QoSProfile
+from rclpy.utilities import get_rmw_implementation_identifier
 from rosgraph_msgs.msg import Clock
 from std_msgs.msg import Bool, String
 
 ROOT = HERE.parents[1]
+CYCLONE = get_rmw_implementation_identifier() == "rmw_cyclonedds_cpp"
 MUX_YAML = ROOT / "src/helix_healer/config/twist_mux.yaml"
 FAST = "healer startup_grace_s=2 verify_s=3\n"
 
@@ -186,7 +188,8 @@ def test_failed_fallback_is_a_stop(graph):
     modes, _ = watch_modes(graph)
     graph.healer(FAST + demo("a", "/a", tag=graph.tmp, keys="fallback=b").replace("@helix_demo/demo_node", "/bin/false")
                  + "node b autostart=0 lifecycle=1\nout b /a 20\nexec b /bin/false\n")
-    graph.until(lambda: "SAFE_STOP a->b" in texts(modes), 40, "stop")
+    # b may also give up on its own first, which reads "SAFE_STOP b,a->b".
+    graph.until(lambda: any(m.startswith("SAFE_STOP") and "a->b" in m for m in texts(modes)), 40, "stop")
 
 
 def test_a_frozen_subscriber_does_not_hold_up_the_stop(graph):
@@ -228,6 +231,9 @@ class Mux:
 
     def __init__(self, g, latch="", env=None, yaml=MUX_YAML):
         self.g, self.latch, self.env, self.yaml = g, latch, env, yaml
+        # Cyclone's receive path can stall inside a process whose clock stepped back, which closes the mux
+        # without any help from HELIX. There, only HELIX and the controller see the step.
+        self.mux_env = None if CYCLONE else env
         self.vel = g.watch("/cmd_vel", Twist, 10, lambda m: m.linear.x)
         self.modes, self.stop = watch_modes(g)
         self.mux = self.start_mux()
@@ -235,7 +241,7 @@ class Mux:
         g.until(self.moving, 60, "motion through the mux")
 
     def start_mux(self):
-        return self.g.run([exe("twist_mux", "twist_mux"), "--ros-args", "--params-file", self.yaml, "-r", "cmd_vel_out:=/cmd_vel"], "mux", self.env)
+        return self.g.run([exe("twist_mux", "twist_mux"), "--ros-args", "--params-file", self.yaml, "-r", "cmd_vel_out:=/cmd_vel"], "mux", self.mux_env)
 
     def start_healer(self):
         spec = (ROOT / "src/helix_healer/config/twist_mux.spec").read_text()
@@ -439,6 +445,7 @@ def test_wall_clock_step_back_then_healer_dies(graph, wall_clock, record_propert
     record_property("silence_to_lock_s", m.silent_after(t, 1.0, 2))
 
 
+@pytest.mark.skipif(CYCLONE, reason="a stepped twist_mux can also stall inside Cyclone DDS, which hides its own flaw")
 def test_known_gap_step_back_reopens_a_mux_whose_healer_is_dead(graph, wall_clock):
     """twist_mux times its locks with the wall clock. HELIX dies, the lock expires, the mux closes; then
     a step back makes the last "no stop" look recent again and the mux opens for the length of the step.

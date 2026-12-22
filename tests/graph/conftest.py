@@ -1,5 +1,6 @@
 """Real processes on an isolated, localhost-only ROS graph. No hardware, no other machine."""
 
+import ctypes
 import fcntl
 import itertools
 import os
@@ -21,6 +22,19 @@ _domains = itertools.count(os.getpid())
 os.environ["ROS_LOCALHOST_ONLY"] = "1"
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+
+
+_libc = ctypes.CDLL(None)
+
+
+def die_with_pytest():
+    _libc.prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG: nothing survives a SIGKILL of pytest either
+
+
+def pytest_configure(config):
+    def stop(signum, frame):
+        pytest.exit("SIGTERM", returncode=143)  # runs the fixtures' cleanup, unlike the default action
+    signal.signal(signal.SIGTERM, stop)
 
 
 def free_domain():
@@ -79,6 +93,7 @@ class Graph:
     def run(self, argv, name="proc", env=None) -> subprocess.Popen:
         log = open(self.tmp / f"{name}.{len(self.procs)}.log", "w")
         p = subprocess.Popen([str(a) for a in argv], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                             preexec_fn=die_with_pytest,
                              env=dict(self.env, **(env or {})))
         p.log = Path(log.name)
         self.procs.append(p)
