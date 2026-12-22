@@ -30,7 +30,7 @@ const char* to_string(Verdict v);
 
 struct StopResult {
   Verdict verdict = Verdict::kNone;
-  double t_cmd = 0.0;
+  double t_cmd = 0.0;                       // first command of this stop
   double t = 0.0;                           // decision time
   std::vector<double> metric;               // per group, at decision time (NaN = no data)
 };
@@ -54,7 +54,7 @@ class StopVerifier {
   Params p_;
   std::vector<Buf> bufs_;
   Verdict state_ = Verdict::kNone;
-  double t_cmd_ = 0.0;
+  double t_first_ = 0.0;                                    // first command of the pending stop
 };
 
 }  // namespace helix_monitor

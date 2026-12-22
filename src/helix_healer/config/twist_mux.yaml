@@ -1,0 +1,21 @@
+# twist_mux with HELIX's stop as a lock (docs/v3/command_safety.md).
+#   ros2 run twist_mux twist_mux --ros-args --params-file twist_mux.yaml -r cmd_vel_out:=/cmd_vel
+# The lock's timeout must not be 0: a silent HELIX (dead, frozen, unreachable) then locks the mux.
+# Its priority must be at least that of every input that must obey a HELIX stop; 255 covers all.
+# A locked mux publishes NOTHING, not zero: the base must stop by itself when /cmd_vel goes silent.
+twist_mux:
+  ros__parameters:
+    topics:
+      navigation:
+        topic: /nav/cmd_vel
+        timeout: 0.5
+        priority: 50
+      teleop:
+        topic: /teleop/cmd_vel
+        timeout: 0.5
+        priority: 200
+    locks:
+      helix_stop:
+        topic: /helix/stop
+        timeout: 0.5
+        priority: 255

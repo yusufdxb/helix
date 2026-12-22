@@ -21,8 +21,10 @@ StopVerifier::StopVerifier(std::vector<EvidenceGroup> groups, Params p)
     : groups_(std::move(groups)), p_(p), bufs_(groups_.size()) {}
 
 void StopVerifier::command(double t) {
+  // A sender that repeats StopMove keeps one stop pending. Its deadline runs from the first
+  // command, or a robot that ignores the stop would never be judged FAILED.
+  if (state_ != Verdict::kPending) t_first_ = t;
   state_ = Verdict::kPending;
-  t_cmd_ = t;
 }
 
 void StopVerifier::on_sample(const std::string& stream, const Sample& s) {
@@ -69,8 +71,8 @@ double StopVerifier::metric(std::size_t g, double t) const {
 bool StopVerifier::tick(double t, StopResult& out) {
   if (state_ != Verdict::kPending) return false;
   // Evidence must come entirely from after the command.
-  const bool window_ready = t >= t_cmd_ + p_.window_s;
-  const bool expired = t >= t_cmd_ + p_.deadline_s;
+  const bool window_ready = t >= t_first_ + p_.window_s;
+  const bool expired = t >= t_first_ + p_.deadline_s;
   if (!window_ready && !expired) return false;
   int available = 0, quiet = 0, raw_quiet = 0, moving = 0;
   std::vector<double> m(groups_.size());
@@ -94,7 +96,7 @@ bool StopVerifier::tick(double t, StopResult& out) {
   (void)available;
   if (v == Verdict::kPending) return false;
   state_ = v;
-  out = {v, t_cmd_, t, m};
+  out = {v, t_first_, t, m};
   return true;
 }
 

@@ -34,10 +34,13 @@ one loop:
 4. **Verify** that the node is alive and that every declared output has carried a message from the new process
    within 5 s. Old messages still in flight do not count. A failed lifecycle reset escalates to a restart.
 5. **Fall back.** When the budget is spent, or the fault cannot be fixed by a restart (a crash loop, a QoS mismatch),
-   HELIX starts the backup node if there is one. Otherwise it publishes a latched `SAFE_STOP <node>` on `/helix/mode`.
+   HELIX starts the backup node if there is one. Otherwise it latches `SAFE_STOP <node>` on `/helix/mode` and holds
+   `/helix/stop` true.
 
 Stopping is the last resort, not the feature. HELIX has no publisher on any command topic, and it runs only the
-`exec` lines in its spec. Every decision goes to a JSONL event log and to `/helix/heal_events`. Per-node state goes to
+`exec` lines in its spec. Something else must act on `/helix/stop`, for example a `twist_mux` lock:
+[docs/v3/command_safety.md](docs/v3/command_safety.md) says who owns the command topic, how a stop travels, and what
+happens when any process in that path dies, restarts or is misconfigured. Every decision goes to a JSONL event log and to `/helix/heal_events`. Per-node state goes to
 `/diagnostics`. The full method is in [docs/v3/method.md](docs/v3/method.md).
 
 ## Results (held-out, pre-registered)
@@ -168,7 +171,8 @@ colcon build --packages-up-to helix_healer helix_demo
 source install/setup.bash
 ros2 launch helix_healer healer.launch.py spec:=src/helix_healer/config/manip.spec policy:=helix event_log:=/tmp/heal.jsonl
 ros2 topic echo /helix/heal_events     # one line per diagnosis, repair, verification, give-up
-ros2 topic echo /helix/mode            # latched; SAFE_STOP <node> only when every repair is exhausted
+ros2 topic echo /helix/mode            # latched: STARTING, OK, DEGRADED a->b, or SAFE_STOP <nodes>
+ros2 topic echo /helix/stop            # 10 Hz; true, or silence for 0.5 s, means stop
 ```
 
 A spec declares each node, what it publishes and at what rate, what it consumes, and how to start it:
@@ -220,8 +224,9 @@ python3 eval/heal/humanoid/attach_test.py --mode respawn --out /tmp/attach_respa
 ```
 src/helix_healer/   the healer: spec parser, process control, diagnosis/repair policy, node; gtests; nav and manip specs
 src/helix_demo/     fault-injectable pipeline stage used by the evaluation
-src/helix_monitor/  v2 GO2 sensor-integrity monitor and stop verifier (unchanged, see History)
+src/helix_monitor/  v2 GO2 sensor-integrity monitor and stop verifier (thresholds unchanged, see History)
 src/helix_msgs/     messages used by helix_monitor
+tests/graph/        whole-graph tests: real processes, SIGKILL and SIGSTOP, twist_mux, clock steps
 eval/heal/          episode runner, independent probe, scorer, learned-diagnosis arms
 docs/v3/            method and results; docs/preregistration/ has the registrations
 ```

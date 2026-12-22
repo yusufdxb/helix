@@ -45,6 +45,9 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_monitor test/test_monitor.cpp)
   target_link_libraries(test_monitor helix_monitor_core)
+  target_compile_definitions(test_monitor PRIVATE
+    HELIX_STUDY_CFG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../eval/out/cfg"
+    HELIX_GO2_CFG="${CMAKE_CURRENT_SOURCE_DIR}/config/go2.cfg")
 endif()
 
 ament_package()

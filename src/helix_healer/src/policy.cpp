@@ -540,6 +540,24 @@ StepOut Policy::step(const Snapshot& s) {
     const bool symptom = f == Fault::Hang || f == Fault::EndpointLoss || f == Fault::Degraded;
     const double confirm = (diagnoses() && symptom && st.sharp) ? p.adaptive_confirm_s : p.confirm_s;
     if (!immediate && t - st.pending_since < confirm) continue;
+    const NodeSpec& ns = *spec_.find(n.name);
+    // Waiting for the upstream repair is only right while one can still come. A root that is retired,
+    // observe-only (act=0) or never repaired would otherwise hold a critical node silent forever
+    // with no repair and no stop. By window_s every repair budget has been spent.
+    if (f == Fault::Upstream && ns.critical && t - st.pending_since >= p.window_s) {
+      Decision d;
+      d.node = n.name;
+      d.fault = f;
+      d.action = Action::Fallback;
+      d.detail = "upstream fault unresolved";
+      st.pending = Fault::None;
+      st.last_fault = f;
+      st.last_action = d.action;
+      st.phase = Phase::Acting;
+      out.events.push_back({t, n.name, "given_up", f, d.action, 0, d.detail});
+      out.decisions.push_back(d);
+      continue;
+    }
     if (f == Fault::Upstream || f == Fault::CommonMode) {
       if (!st.victim_reported) {
         st.victim_reported = true;
@@ -580,7 +598,7 @@ void Policy::on_result(const std::string& node, Action a, bool ok, double t) {
     }
     const bool has_backup = ns && !ns->fallback.empty();
     std::string detail = has_backup ? "-> " + ns->fallback : "no backup: SAFE_STOP";
-    if (a == Action::Report) detail = "reported: SAFE_STOP";
+    if (a == Action::Report) detail = "not critical: reported, no stop requested";
     pending_events_.push_back({t, node, ok ? "fallback" : "fallback_failed", st.last_fault, a, 0, detail});
     return;
   }

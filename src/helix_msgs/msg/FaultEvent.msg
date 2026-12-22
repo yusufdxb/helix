@@ -1,6 +1,6 @@
 # One alarm transition from helix_monitor_node.
 string node_name
-string fault_type        # check name: RATE | FROZEN | STAMP | RANGE | RESIDUAL
+string fault_type        # check name: RATE | FROZEN | STAMP | RANGE | RESIDUAL | SILENT (never seen since start)
 uint8  severity          # 2 = raised, 0 = cleared
 string detail
 float64 timestamp        # monitor clock time of the transition, s

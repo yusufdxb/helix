@@ -1,0 +1,143 @@
+"""The observe-only GO2 monitor as a real process, fed with synthetic Unitree messages.
+
+Needs helix_monitor_node, so unitree_go and unitree_api in the workspace.
+"""
+
+import signal
+import time
+
+import pytest
+from conftest import exe
+from helix_msgs.msg import FaultEvent, StopVerdict
+from rcl_interfaces.srv import SetParametersAtomically
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+
+unitree_api = pytest.importorskip("unitree_api.msg")
+unitree_go = pytest.importorskip("unitree_go.msg")
+from sensor_msgs.msg import Imu  # noqa: E402
+
+STOP_MOVE, DAMP, MOVE = 1003, 1001, 1008
+# One raw group is enough here; the shipped thresholds are tested on recordings by the v2 study.
+CFG = """rate lidar_imu min_hz=20 max_hz=400 timeout_s=0.5
+group joints low ch=6,7,8 raw=1 quiet=0.2 moving=1.0
+stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=1 require_raw=1
+"""
+
+
+class Mon:
+    def __init__(self, g, cfg=CFG, env=None, **params):
+        self.g = g
+        (g.tmp / "m.cfg").write_text(cfg)
+        self.faults = g.watch("/helix/faults", FaultEvent, 50, get=lambda m: (m.fault_type, m.context_values[0], m.severity))
+        self.verdicts = g.watch("/helix/stop_verdict", StopVerdict, 10, lambda m: m.verdict)
+        self.req = g.node.create_publisher(unitree_api.Request, "/api/sport/request", 10)
+        self.low = g.node.create_publisher(unitree_go.LowState, "/lowstate", qos_profile_sensor_data)
+        self.imu = g.node.create_publisher(Imu, "/utlidar/imu", qos_profile_sensor_data)
+        self.dq, self.n, self.feeding = 0.0, 0, True
+        g.node.create_timer(0.01, self.feed)
+        self.args, self.env = params, env
+        self.proc = self.start()
+
+    def start(self):
+        a = [exe("helix_monitor", "helix_monitor_node"), "--ros-args", "-p", f"config:={self.g.tmp}/m.cfg"]
+        for k, v in self.args.items():
+            a += ["-p", f"{k}:={v}"]
+        return self.g.run(a, "monitor", self.env)
+
+    def feed(self):
+        if not self.feeding:
+            return
+        self.n += 1
+        m = unitree_go.LowState()
+        m.tick = self.n
+        for i in range(12):
+            m.motor_state[i].dq = self.dq * (1 if self.n % 2 else -1)
+        self.low.publish(m)
+        i = Imu()
+        i.header.stamp.sec = self.n
+        self.imu.publish(i)
+
+    def request(self, api):
+        r = unitree_api.Request()
+        r.header.identity.api_id = api
+        self.req.publish(r)
+
+    def ready(self):
+        self.g.until(lambda: self.req.get_subscription_count() and self.low.get_subscription_count(), 10, "monitor")
+        self.g.spin(1.5)
+
+
+def test_publishes_only_faults_and_verdicts(graph):
+    Mon(graph).ready()
+    got = {t for t, _ in graph.node.get_publisher_names_and_types_by_node("helix_monitor", "/")}
+    assert got - {"/rosout", "/parameter_events"} == {"/helix/faults", "/helix/stop_verdict"}
+
+
+def test_only_stopmove_counts_as_a_stop(graph):
+    m = Mon(graph)
+    m.ready()
+    for api in (DAMP, MOVE):
+        m.request(api)
+    graph.spin(3)
+    assert m.verdicts == []
+    m.request(STOP_MOVE)
+    graph.until(lambda: m.verdicts, 4, "verdict")
+    assert m.verdicts[0][1] == "VERIFIED"
+
+
+def test_repeated_stopmove_on_a_moving_robot_is_failed(graph):
+    """Before: every repeat restarted the deadline, so a robot that ignored the stop got no verdict."""
+    m = Mon(graph)
+    m.dq = 3.0
+    m.ready()
+    graph.node.create_timer(0.1, lambda: m.request(STOP_MOVE))
+    t = time.monotonic()
+    graph.until(lambda: m.verdicts, 5, "verdict during a repeated stop")
+    assert m.verdicts[0][1] == "FAILED"
+    assert m.verdicts[0][0] - t < 3
+
+
+def test_monitor_restarted_during_a_fault_reports_it(graph):
+    """Before: a sensor that was already dead when the monitor (re)started was never reported on a topic."""
+    m = Mon(graph)
+    m.ready()
+    m.feeding = False
+    graph.until(lambda: any(f[1] == ("RATE", "lidar_imu", 2) for f in m.faults), 5, "rate fault")
+    m.proc.kill()
+    m.start()
+    t = time.monotonic()
+    graph.until(lambda: any(s > t and f == ("SILENT", "lidar_imu", 2) for s, f in m.faults), 12, "fault after restart")
+    m.feeding = True
+    graph.until(lambda: any(s > t and f == ("SILENT", "lidar_imu", 0) for s, f in m.faults), 5, "clear")
+
+
+def test_wall_clock_step_back_does_not_mute_the_monitor(graph, wall_clock):
+    m = Mon(graph, env=wall_clock.env)
+    m.ready()
+    n = len(m.faults)
+    wall_clock.step(-300)
+    m.feeding = False  # nothing arrives any more, so no message wakes the node
+    graph.until(lambda: any(f[1][:2] == ("RATE", "lidar_imu") for f in m.faults[n:]), 5, "rate fault")
+
+
+@pytest.mark.parametrize("cfg,params", [
+    (CFG.replace("timeout_s=0.5", "timeout_s=inf"), {}), (CFG.replace("moving=1.0", "moving=nan"), {}),
+    (CFG.replace("min_groups=1 require_raw=1", "min_groups=0 require_raw=0"), {}), (CFG, {"tick_hz": "0.0"}),
+    (CFG, {"tick_hz": ".nan"}), (CFG, {"tick_hz": ".inf"})])
+def test_invalid_configuration_refuses_to_start(graph, cfg, params):
+    m = Mon(graph, cfg, **params)
+    graph.until(lambda: m.proc.poll() is not None, 5, "refusal")
+    assert m.proc.returncode == 1
+    assert "helix_monitor:" in m.proc.log.read_text()
+
+
+def test_runtime_parameter_change_is_refused(graph):
+    m = Mon(graph)
+    cli = graph.node.create_client(SetParametersAtomically, "/helix_monitor/set_parameters_atomically")
+    graph.until(cli.service_is_ready, 10, "parameter service")
+    f = cli.call_async(SetParametersAtomically.Request(parameters=[Parameter("tick_hz", value=1.0).to_parameter_msg()]))
+    graph.until(f.done, 5, "reply")
+    assert not f.result().result.successful
+    m.proc.send_signal(signal.SIGINT)
+    m.proc.wait(5)

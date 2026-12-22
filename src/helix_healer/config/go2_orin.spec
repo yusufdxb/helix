@@ -17,7 +17,9 @@
 #   - HELIX subscribes to each out topic to measure its rate. /camera/front/image_raw is a raw image
 #     stream; its CPU cost on the Orin is a Stage 0 measurement.
 # Nav2 is off since 10-31: its nodes are listed but never adopted, so they are never judged.
-healer startup_grace_s=20 verify_s=10 learn_s=20
+# window_s: with a 20 s grace three failed repairs can take 82 s, so the default 60 s window would never
+# exhaust the repair budget.
+healer startup_grace_s=20 verify_s=10 learn_s=20 window_s=120
 
 # ---- drivers ----
 node go2_bridge act=0 attach=/go2_bridge_node

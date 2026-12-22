@@ -34,7 +34,8 @@ spec (`src/helix_healer/config/*.spec`). It ticks at 20 Hz:
    fix (crash loop, QoS mismatch), the healer starts the backup if there is one;
    otherwise, for a critical node, it publishes `SAFE_STOP <node>` on
    `/helix/mode` (latched). Stopping the robot is left to whatever subscribes to
-   that; the healer has no command publisher.
+   `/helix/stop`; the healer has no command publisher. See
+   [command_safety.md](command_safety.md), written after the studies.
 
 Every decision, verification and give-up is a line in `event_log` (JSONL) and on
 `/helix/heal_events`; `/diagnostics` carries per-node state at 1 Hz.

@@ -4,6 +4,9 @@
 //   node    NAME key=value ...            a managed process; NAME is its ROS node name
 //   out     NAME TOPIC [HZ]               an output the node must keep alive; HZ 0 or absent = learn it
 //   in      NAME TOPIC                    optional declared input (the ROS graph adds the rest)
+//   command TOPIC OWNER [OWNER...]        TOPIC is what the robot obeys; only these ROS nodes may publish it
+//                                         (with a mux: the mux). Any other publisher is reported, and so is
+//                                         motion on TOPIC while HELIX asserts stop.
 //   exec    NAME ARGV...                  command line; "@pkg/exe" resolves to <prefix>/lib/pkg/exe
 //
 // node keys: restart=1 critical=1 lifecycle=0 autostart=1 fallback=OTHER cpu_max=CORES rss_max_mb=MB
@@ -100,13 +103,24 @@ struct NodeSpec {
   double rss_max_mb = 512;  // MB
 };
 
+struct CommandSpec {
+  std::string topic;
+  std::vector<std::string> owners;  // "/ns/name" matches exactly, "name" matches in any namespace
+  bool allows(const std::string& fqn) const;
+};
+
 struct Spec {
   HealerParams p;
   std::vector<NodeSpec> nodes;
+  std::vector<CommandSpec> commands;
   const NodeSpec* find(const std::string& name) const;
 };
 
-// Throws std::runtime_error naming the offending line.
+// Longest time one failed repair can take, from decision to the next decision on the same node.
+double repair_cycle_s(const HealerParams& p);
+
+// Throws std::runtime_error naming the offending line, or the values that contradict each other.
+// Every number must be finite and in range: a NaN or infinite limit would silently disable its check.
 Spec parse_spec(const std::string& text);
 Spec load_spec(const std::string& path);
 

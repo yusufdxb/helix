@@ -456,3 +456,27 @@ TEST(Policy, ObserveNoOpKeepsNodeWatchedAndSeesOutsideRecovery) {
   EXPECT_TRUE(tr.has("a", "verified"));
   EXPECT_NE(p.phase("a"), "retired");
 }
+
+// b is critical and starved by a, which HELIX may not repair (act=0), so no repair will ever come.
+// Before: b was "victim" forever, with no action and no stop.
+TEST(Policy, UnresolvedUpstreamFaultEndsInAStop) {
+  Policy p(PolicyKind::Helix, parse_spec("healer window_s=60\nnode a act=0 attach=/a\nout a /a 20\n"
+                                         "node b\nin b /a\nout b /b 20\nexec b x\n"));
+  NodeObs a = healthy("a", "/a"), b = healthy("b", "/b");
+  b.upstream = {"a"};
+  double stop_t = -1;
+  for (double t = 0; t < 120 && stop_t < 0; t += 0.05) {
+    if (t >= 10) {
+      a.alive = false;
+      a.down_s = t - 10;
+      b.outputs[0].age_s = t - 10;
+      b.outputs[0].rate_hz = 0;
+    }
+    for (const auto& d : p.step({t, {a, b}}).decisions) {
+      if (d.node == "b" && d.action == Action::Fallback) stop_t = t;
+      p.on_result(d.node, d.node == "a" ? Action::None : d.action, true, t);
+    }
+  }
+  EXPECT_GT(stop_t, 69);
+  EXPECT_LT(stop_t, 72);
+}
