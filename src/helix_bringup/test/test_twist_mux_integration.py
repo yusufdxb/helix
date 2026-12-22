@@ -71,8 +71,8 @@ def rclpy_module():
 
 @pytest.fixture
 def twist_mux_proc(rclpy_module):
-    """Start the real twist_mux node with the HELIX YAML, wait for it,
-    tear down on exit. Output is captured so test output stays clean."""
+    """Start the real twist_mux node with the HELIX YAML and
+    tear down on exit. Tests wait for it with _wait_for_path()."""
     env = os.environ.copy()
     # twist_mux subprocess MUST run on the same ROS_DOMAIN_ID as the
     # test's own rclpy.init(); we let it inherit from the parent. To
@@ -83,21 +83,16 @@ def twist_mux_proc(rclpy_module):
     # node running, and it would then answer the next test's messages.
     proc = subprocess.Popen(
         [
+            "setpriv", "--pdeathsig", "KILL",  # also if the test is interrupted
             os.path.join(get_package_prefix("twist_mux"), "lib", "twist_mux", "twist_mux"),
             "--ros-args",
             "--params-file", str(TWIST_MUX_YAML),
             "--remap", "cmd_vel_out:=/cmd_vel",
         ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         env=env,
     )
-    # Wait for twist_mux to come up. It logs "Subscribed to topic" lines.
-    # Crude readiness wait: just sleep long enough for the node to register.
-    time.sleep(2.0)
-    if proc.poll() is not None:
-        out = proc.stdout.read().decode(errors="replace") if proc.stdout else ""
-        raise RuntimeError(f"twist_mux exited early:\n{out}")
     try:
         yield proc
     finally:
@@ -125,6 +120,21 @@ def _spin_until(node, predicate, timeout_sec: float) -> bool:
     return False
 
 
+def _wait_for_path(node, proc, pub, value: float, received: list) -> None:
+    """Publish until the value comes out of the mux: all links are then up.
+
+    Call it in ascending priority, so that no earlier input masks this one.
+    """
+    def arrived() -> bool:
+        assert proc.poll() is None, f"twist_mux exited with {proc.returncode}"
+        pub.publish(_make_twist(value))
+        return any(abs(v - value) < 1e-3 for v in received)
+
+    assert _spin_until(node, arrived, timeout_sec=20.0), (
+        f"{pub.topic_name} never came out of twist_mux on ROS_DOMAIN_ID="
+        f"{os.environ.get('ROS_DOMAIN_ID')}")
+
+
 def _spin_for(node, duration_sec: float) -> None:
     """Spin ``node`` for ``duration_sec``, letting executor callbacks run."""
     deadline = time.monotonic() + duration_sec
@@ -147,21 +157,19 @@ def test_real_twist_mux_obeys_helix_priority(twist_mux_proc):
 
         node.create_subscription(Twist, "/cmd_vel", _on_cmd_vel, 10)
 
-        # Let pub/sub discovery settle. twist_mux needs time to see our
-        # publishers, AND our subscriber needs time to see twist_mux's
-        # publisher. Spinning during the wait helps both halves discover.
-        _spin_for(node, 1.5)
+        _wait_for_path(node, twist_mux_proc, nav_pub, 0.3, received)
+        _wait_for_path(node, twist_mux_proc, helix_pub, 0.0, received)
+        _wait_for_path(node, twist_mux_proc, teleop_pub, 0.7, received)
+        received.clear()
 
         # Publish all three at the same wall time. Highest priority must win.
-        # We loop long enough to outlast twist_mux's diagnostics update_rate
-        # and to give discovery enough headroom under the default CycloneDDS.
         for _ in range(40):
             teleop_pub.publish(_make_twist(0.7))
             helix_pub.publish(_make_twist(0.0))
             nav_pub.publish(_make_twist(0.3))
             rclpy.spin_once(node, timeout_sec=0.05)
 
-        got_one = _spin_until(node, lambda: len(received) > 0, timeout_sec=3.0)
+        got_one = _spin_until(node, lambda: len(received) > 0, timeout_sec=10.0)
         assert got_one, (
             "no /cmd_vel messages received from twist_mux. "
             "Check ROS_DOMAIN_ID isolation and that the twist_mux fixture started."
@@ -185,14 +193,18 @@ def test_real_twist_mux_dropout_falls_through_to_helix(twist_mux_proc):
         teleop_pub = node.create_publisher(Twist, "/teleop/cmd_vel", 10)
         helix_pub = node.create_publisher(Twist, "/helix/cmd_vel", 10)
 
-        received: list[tuple[float, float]] = []  # (wall_ts, linear_x)
+        received: list[tuple[float, float]] = []  # (monotonic time, linear_x)
+        values: list[float] = []
 
         def _on_cmd_vel(msg: Twist) -> None:
             received.append((time.monotonic(), msg.linear.x))
+            values.append(msg.linear.x)
 
         node.create_subscription(Twist, "/cmd_vel", _on_cmd_vel, 10)
 
-        time.sleep(1.0)  # discovery
+        _wait_for_path(node, twist_mux_proc, helix_pub, 0.0, values)
+        _wait_for_path(node, twist_mux_proc, teleop_pub, 0.5, values)
+        received.clear()
 
         # Phase A: teleop alive. Pump for 0.3 s.
         t0 = time.monotonic()
@@ -235,11 +247,7 @@ def test_real_twist_mux_is_silent_when_every_input_is(twist_mux_proc):
         received: list[float] = []
         node.create_subscription(Twist, "/cmd_vel", lambda m: received.append(m.linear.x), 10)
 
-        def nav_gets_through():
-            nav_pub.publish(_make_twist(0.3))
-            return bool(received)
-
-        assert _spin_until(node, nav_gets_through, timeout_sec=5.0)
+        _wait_for_path(node, twist_mux_proc, nav_pub, 0.3, received)
         _spin_for(node, 0.3)
         received.clear()
         _spin_for(node, 1.5)  # past the 0.5 s timeout

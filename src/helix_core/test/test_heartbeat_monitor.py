@@ -53,18 +53,25 @@ def test_crash_detection(monitor_node):
     executor.add_node(sub_node)
     executor.add_node(pub_node)
 
-    # Publish heartbeats at 10 Hz for 1 second
-    start = time.time()
-    while time.time() - start < 1.0:
-        msg = String()
-        msg.data = "test_node"
-        pub.publish(msg)
-        executor.spin_once(timeout_sec=0.1)
+    def spin_until(condition, timeout_sec=20.0):
+        deadline = time.monotonic() + timeout_sec
+        while not condition() and time.monotonic() < deadline:
+            executor.spin_once(timeout_sec=0.05)
+        return condition()
 
-    # Stop publishing — wait 4 seconds for miss_threshold (3) to trigger
-    deadline = time.time() + 4.0
-    while time.time() < deadline:
-        executor.spin_once(timeout_sec=0.05)
+    assert spin_until(lambda: pub.get_subscription_count() >= 1
+                      and monitor_node._fault_pub.get_subscription_count() >= 1)
+
+    # Publish heartbeats at 10 Hz for 1 second
+    start = time.monotonic()
+    while time.monotonic() - start < 1.0:
+        pub.publish(String(data="test_node"))
+        next_beat = time.monotonic() + 0.1
+        spin_until(lambda: time.monotonic() >= next_beat)
+    assert spin_until(lambda: "test_node" in monitor_node._registry)
+
+    # Stop publishing: a crash is due after miss_threshold (3) checks
+    spin_until(lambda: any(f.node_name == "test_node" for f in received_faults))
 
     executor.remove_node(monitor_node)
     executor.remove_node(sub_node)

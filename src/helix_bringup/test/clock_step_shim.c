@@ -1,8 +1,10 @@
 /* LD_PRELOAD shim: steps the wall clock of one process on a schedule.
  *
  * Stepping the real clock needs root and would affect the whole machine.
- * CLOCK_STEPS="<monotonic seconds>:<wall offset in seconds>,..." sets the
- * offset that applies from each moment on. CLOCK_MONOTONIC is untouched.
+ * CLOCK_STEPS_FILE names a file of native 64-bit integers: a count, then that
+ * many pairs of (CLOCK_MONOTONIC time, wall offset from then on), both in ns.
+ * It starts zeroed and is mapped, so the schedule can be set once every
+ * process is ready; the count is written last. CLOCK_MONOTONIC is untouched.
  *
  * A wait with an absolute CLOCK_REALTIME deadline ends when the wall clock
  * reaches the deadline, so a step back during the wait prolongs it by the size
@@ -12,19 +14,23 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_STEPS 16
 #define NS 1000000000LL
 #define SLICE_NS 5000000LL
 
-static struct { long long at_ns, offset_ns; } steps[MAX_STEPS];
-static int step_count;
+static struct schedule {
+  long long count;
+  struct { long long at_ns, offset_ns; } steps[16];
+} empty, *schedule = &empty;
 
 typedef int (*cond_timedwait_fn)(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 typedef int (*cond_clockwait_fn)(
@@ -58,23 +64,21 @@ __attribute__((constructor)) static void init(void)
   real_cond_clockwait = (cond_clockwait_fn)dlsym(RTLD_NEXT, "pthread_cond_clockwait");
   real_sem_timedwait = (sem_timedwait_fn)dlsym(RTLD_NEXT, "sem_timedwait");
 
-  const char *spec = getenv("CLOCK_STEPS");
-  while (spec && *spec && step_count < MAX_STEPS) {
-    char *end;
-    steps[step_count].at_ns = (long long)(strtod(spec, &end) * 1e9);
-    if (*end != ':') {
-      abort();
-    }
-    steps[step_count++].offset_ns = (long long)(strtod(end + 1, &end) * 1e9);
-    spec = *end == ',' ? end + 1 : end;
+  int fd = open(getenv("CLOCK_STEPS_FILE"), O_RDONLY);
+  void *map = mmap(NULL, sizeof(empty), PROT_READ, MAP_SHARED, fd, 0);
+  if (map == MAP_FAILED) {
+    abort();
   }
+  close(fd);
+  schedule = map;
 }
 
 static long long offset_ns(void)
 {
-  long long offset = 0, now = step_count ? raw_ns(CLOCK_MONOTONIC) : 0;
-  for (int i = 0; i < step_count && now >= steps[i].at_ns; ++i) {
-    offset = steps[i].offset_ns;
+  long long count = __atomic_load_n(&schedule->count, __ATOMIC_ACQUIRE);
+  long long offset = 0, now = count ? raw_ns(CLOCK_MONOTONIC) : 0;
+  for (int i = 0; i < count && now >= schedule->steps[i].at_ns; ++i) {
+    offset = schedule->steps[i].offset_ns;
   }
   return offset;
 }
@@ -86,6 +90,29 @@ int clock_gettime(clockid_t id, struct timespec *ts)
     *ts = to_timespec(ts->tv_sec * NS + ts->tv_nsec + offset_ns());
   }
   return rc;
+}
+
+/* FastDDS computes some deadlines with gettimeofday(). Every way to read the
+ * wall clock has to agree: if one lags behind a forward step, deadlines made
+ * with it are always in the past and the waiting threads spin. */
+int gettimeofday(struct timeval *restrict tv, void *restrict tz)
+{
+  (void)tz;
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  tv->tv_sec = ts.tv_sec;
+  tv->tv_usec = ts.tv_nsec / 1000;
+  return 0;
+}
+
+time_t time(time_t *out)
+{
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  if (out) {
+    *out = ts.tv_sec;
+  }
+  return ts.tv_sec;
 }
 
 /* End of the next slice on the real clock, or 0 once the deadline has passed. */

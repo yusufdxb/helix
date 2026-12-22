@@ -28,6 +28,20 @@ As of Trial 8 (2026-04-23), `helix_diagnosis` produces `RecoveryHint` messages a
 
 Scope of the Trial 8 result: the Trial 8 (2026-04-23) GO2 graph had 0 downstream subscribers on `/helix/cmd_vel`, so STOP_AND_HOLD published zero-twist into a void and did not physically command the robot. The current source includes a `twist_mux` fallback, a canonical closed-loop launch path, and an offline bag validator that requires both muxed zero commands and odometry-confirmed stopping. Those paths have unit-level validation only. A new physical run must still prove the installed graph, the command handoff, and the robot's response before HELIX can be described as a physical safety intervention.
 
+## Nothing Stops the Robot if RECOVER Dies
+
+If RECOVER is killed or freezes during a stop, `twist_mux` passes nav's commands
+on again after 0.5 s. The heartbeat monitor reports the crash, but no component
+acts on it. HELIX also has no control over what the robot's driver does when
+`/cmd_vel` goes silent. See [STOP_CHAIN.md](STOP_CHAIN.md).
+
+## Wall-Clock Steps and FastDDS
+
+With FastDDS's shared memory, which is on by default, a step back can stall
+delivery between processes: up to 1.9 s in software tests, although RECOVER kept
+publishing. CycloneDDS, the robot's RMW, did not show this. See
+[STOP_CHAIN.md](STOP_CHAIN.md).
+
 ## Wall-Clock Steps in twist_mux
 
 `twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,

@@ -19,7 +19,7 @@ end-to-end system tests. No actual robot hardware is involved.
 - **Adapter bridges**: rate-window, JSON state, and pose-drift monitors that feed `/helix/metrics`
 - **Diagnosis tier**: the pure `rules` functions (R1-R4) and the `DiagnosisStateMachine` (IDLE / STOP_AND_HOLD transitions, RESUME clear window)
 - **Recovery tier**: the pure `SafetyEnvelope` (enable flag, allowlist, per-fault cooldown, RESUME cooldown exemption) and `RecoveryNode` lifecycle / hint handling, including `RecoveryHint` consumption and zero-twist publication
-- **Clock steps**: every cooldown, timeout and clear window must give the same output with the wall clock stepped back, forward and repeatedly as with a steady one; a real-process test, run under FastDDS and CycloneDDS, steps the clock under each running node and measures the longest gap in its output
+- **Clock steps**: every cooldown, timeout and clear window must give the same output with the wall clock stepped back, forward and repeatedly as with a steady one; a real-process test, run under FastDDS and CycloneDDS, steps the clock under each running node and checks two things apart: that RECOVER keeps publishing, and that each output is delivered. It says nothing about a robot, see [docs/STOP_CHAIN.md](docs/STOP_CHAIN.md)
 - **Explanation tier**: the deterministic template formatter and the local-LLM client (HTTP layer mocked)
 
 ### What Is Not Covered

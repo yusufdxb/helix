@@ -1,8 +1,16 @@
 """HELIX must keep working while the wall clock is stepped, under both RMWs.
 
-Every node runs in its own process with the clock_step_shim.c wall clock, which
-steps back, forward and back again. An observer with a steady clock measures
-the longest silence of each output.
+Every node runs in its own process. They and an observer share one emulated wall
+clock (clock_step_shim.c), which steps back, forward and back again.
+
+Two claims are tested apart:
+- publisher continuity: RECOVER keeps sending zeros, from its own log;
+- delivery: another process receives them, and what the mux makes of them.
+Neither says that a robot stops: no driver and no robot is involved.
+
+FastDDS runs without shared memory here. With it, a step back stalls delivery
+for up to 1.9 s although RECOVER keeps publishing. That is a FastDDS defect which
+HELIX cannot prevent, see scripts/clock_step_transport.py and docs/STOP_CHAIN.md.
 
 Two things stalled before. rclpy timers on the node clock did not fire until
 the clock caught up. And CycloneDDS, the robot's RMW, waits with an absolute
@@ -12,21 +20,25 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
 from ament_index_python.packages import PackageNotFoundError, get_package_prefix
 
 HERE = Path(__file__).resolve().parent
+# Ends a process with this one, so an interrupted test leaves none behind.
+TIED = ["setpriv", "--pdeathsig", "KILL"]
 SCENARIO = [sys.executable, str(HERE / "clock_step_scenario.py")]
 MUX_YAML = HERE.parent / "config" / "twist_mux.yaml"
 RMWS = ["rmw_fastrtps_cpp", "rmw_cyclonedds_cpp"]
 STEP = 30.0
-STARTUP_SEC = 5.0
+
+# Up to three runs of about 20 s each, see _run().
+pytestmark = pytest.mark.timeout(180)
 
 # Longest silence allowed. twist_mux drops an input after 0.5 s without a
 # message, so a longer gap in the zeros would let nav drive during a stop.
+PUBLISH_LIMIT = 0.5
 LIMITS = {
     "zero": 0.5,
     "metric rate_hz/utlidar_cloud": 1.5,
@@ -60,19 +72,40 @@ def shim(tmp_path_factory):
     return path
 
 
-def _run(rmw, shim, commands, steps, start, end, publisher, when):
-    """Run commands under the stepped clock; return what the observer saw."""
+def _run(rmw, shim, commands, **scenario):
+    """Run commands under the stepped clock; return what the observer saw, in
+    seconds from the moment every process was up and connected.
+
+    A run in which the host stalled the observer measured the host, not HELIX.
+    It is void and repeated. A gap in HELIX's output alone never is."""
+    for _attempt in range(3):
+        seen = _run_once(rmw, shim, commands, **scenario)
+        stalls = seen.pop("observer stall")
+        if not stalls:
+            return seen
+        print(f"void run: the observer itself stalled at {stalls}")
+    pytest.fail("the host stalled the observer in 3 runs; nothing was measured")
+
+
+def _run_once(rmw, shim, commands, **scenario):
+    schedule = shim.with_name("schedule")
+    schedule.write_bytes(bytes(4096))
     env = {**os.environ, "RMW_IMPLEMENTATION": rmw}
     env.pop("CYCLONEDDS_URI", None)
-    stepped = {**env, "LD_PRELOAD": str(shim),
-               "CLOCK_STEPS": ",".join(f"{at}:{offset}" for at, offset in steps)}
+    if rmw == "rmw_fastrtps_cpp":
+        env.update(ROS_LOCALHOST_ONLY="0",
+                   FASTRTPS_DEFAULT_PROFILES_FILE=str(HERE / "fastdds_loopback_udp.xml"))
+    else:
+        env["ROS_LOCALHOST_ONLY"] = "1"
+    stepped = {**env, "LD_PRELOAD": str(shim), "CLOCK_STEPS_FILE": str(schedule),
+               "CLOCK_STEP_TRACE": str(shim.with_name("published"))}
     procs = [
-        subprocess.Popen(c, env=stepped, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen([*TIED, *c], env=stepped, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for c in commands]
     try:
         done = subprocess.run(
-            [*SCENARIO, "observe", str(start), str(end), publisher, str(when)],
-            env=env, capture_output=True, text=True, timeout=end - time.monotonic() + 15)
+            [*SCENARIO, "observe", json.dumps({"schedule": str(schedule), **scenario})],
+            env=stepped, capture_output=True, text=True, timeout=55)
         assert done.returncode == 0, done.stderr[-2000:]
         assert [p.poll() for p in procs] == [None] * len(procs), "a node process died"
     finally:
@@ -80,51 +113,77 @@ def _run(rmw, shim, commands, steps, start, end, publisher, when):
             p.kill()
         for p in procs:
             p.wait()
-    return json.loads(done.stdout.strip().splitlines()[-1])
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+    start = seen["start"]  # monotonic
+    seen["published"] = [
+        (float(before) - start, float(after) - start, float(waited)) for before, after, waited
+        in map(str.split, shim.with_name("published").read_text().splitlines())]
+    return seen
+
+
+def explain_gap(published, at, gap):
+    """Where a gap in the zeros came from, from RECOVER's own log."""
+    rows = [r for r in published if at - 0.1 <= r[0] <= at + gap + 0.1]
+    if len(rows) < 2:
+        return "RECOVER published nothing around it"
+    pause, first, second = max((b[0] - a[0], a, b) for a, b in zip(rows, rows[1:]))
+    call = max(after - before for before, after, _ in rows)
+    return (f"RECOVER's longest pause between publishes was {pause:.2f} s, of which its thread "
+            f"waited {second[2] - first[2]:.2f} s for a CPU; the longest publish call took "
+            f"{call:.2f} s. If the pause is short, the gap was in transport or the observer")
+
+
+BACK, FORWARD, BACK_AGAIN, DURATION = 2.0, 7.0, 9.0, 13.0
 
 
 @pytest.fixture(scope="module")
 def nodes_run(rmw, shim):
-    start = time.monotonic() + STARTUP_SEC
-    back, forward, back_again, end = start + 2, start + 7, start + 9, start + 13
-    names = ["TopicRateMonitor", "PoseDriftMonitor", "JsonStateParser",
-             "ContextBuffer", "DiagnosisNode"]
+    names = ["TopicRateMonitor", "PoseDriftMonitor", "JsonStateParser", "DiagnosisNode"]
     commands = [[*SCENARIO, "node", n] for n in names]
-    # RECOVER holds from its start; its hint topic is moved so that DIAGNOSE
-    # neither releases it nor wakes it with a message.
+    # A message that arrives just after a step wakes a frozen node and hides the
+    # stall, so these two get no messages from the others. RECOVER holds from
+    # its start; without hints, DIAGNOSE cannot release it either.
+    commands.append([*SCENARIO, "node", "ContextBuffer",
+                     "-r", "/helix/metrics:=/clock_step/unused_metrics"])
     commands.append([*SCENARIO, "node", "RecoveryNode",
                      "-r", "/helix/recovery_hints:=/clock_step/unused_hints"])
-    seen = _run(rmw, shim, commands,
-                [(back, -STEP), (forward, STEP), (back_again, -2 * STEP)],
-                start, end, "fault", back - 1)
-    return seen, start, back, end
+    return _run(rmw, shim, commands, ready=list(LIMITS), duration=DURATION, fault_at=BACK - 1,
+                steps=[(BACK, -STEP), (FORWARD, STEP), (BACK_AGAIN, -2 * STEP)])
+
+
+def test_recover_never_stops_publishing(nodes_run):
+    """Publisher continuity. Says nothing about who receives the zeros."""
+    published = [0.0, *(r[0] for r in nodes_run["published"] if 0 <= r[0] <= DURATION), DURATION]
+    gap, at = max((b - a, a) for a, b in zip(published, published[1:]))
+    assert gap <= PUBLISH_LIMIT, (
+        f"no publish for {gap:.2f} s. {explain_gap(nodes_run['published'], at, gap)}")
 
 
 @pytest.mark.parametrize("output", LIMITS)
 def test_output_never_falls_silent(nodes_run, output):
-    seen, start, _back, end = nodes_run
-    times = [start, *seen.get(output, []), end]
-    gap = max(b - a for a, b in zip(times, times[1:]))
-    assert gap <= LIMITS[output], f"{output} was silent for {gap:.2f} s"
+    """Delivery to another process."""
+    times = [0.0, *nodes_run.get(output, []), DURATION]
+    gap, at = max((b - a, a) for a, b in zip(times, times[1:]))
+    assert gap <= LIMITS[output], (
+        f"{output} was silent for {gap:.2f} s from {at:.2f} s"
+        + (f". {explain_gap(nodes_run['published'], at, gap)}" if output == "zero" else ""))
 
 
 def test_hold_is_released_on_time(nodes_run):
     """One fault 1 s before the step back: RESUME is due 3 s after the fault."""
-    seen, _start, back, _end = nodes_run
-    assert len(seen["STOP_AND_HOLD"]) == 1
-    assert [t - back for t in seen["RESUME"]] == [pytest.approx(2.0, abs=0.7)]
+    assert len(nodes_run["STOP_AND_HOLD"]) == 1
+    assert [t - BACK for t in nodes_run["RESUME"]] == [pytest.approx(2.0, abs=0.7)]
 
 
 def test_stop_masked_by_twist_mux_raises_a_fault(rmw, shim):
     """twist_mux 4.3.0: after a step back, the idle joystick masks the stop."""
-    start = time.monotonic() + STARTUP_SEC
-    teleop_end, back, end = start + 1, start + 4, start + 7
+    teleop_end, back = 1.0, 4.0
     mux = os.path.join(get_package_prefix("twist_mux"), "lib", "twist_mux", "twist_mux")
     seen = _run(
         rmw, shim,
         [[mux, "--ros-args", "--params-file", str(MUX_YAML), "-r", "cmd_vel_out:=/cmd_vel"],
          [*SCENARIO, "node", "RecoveryNode", "-p", "mux_output_topic:=/cmd_vel"]],
-        [(back, -STEP)], start, end, "teleop", teleop_end)
+        ready=["zero", "mux other"], teleop_until=teleop_end, steps=[(back, -STEP)], duration=7.0)
     settled, faults = teleop_end + 1.0, seen["fault helix_recovery_node"]
     assert [t for t in seen["mux zero"] if settled < t < back], "the stop never got through"
     assert not [t for t in faults if settled < t < back], "false alarm"

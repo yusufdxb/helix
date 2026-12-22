@@ -141,6 +141,17 @@ launch file does this when it starts `twist_mux`), it raises an error-level
 An operator override through `/teleop/cmd_vel` raises it too, because the stop
 is not in effect. The fault neither starts nor extends a hold.
 
+The check runs in the executor, not on the thread that publishes the stop. The
+executor also watches that thread. If it has not worked for 0.5 s, because
+publishing raises or blocks, RECOVER raises an error-level fault
+(`stop_not_published`) and stops its heartbeat until the thread works again, so
+the heartbeat monitor reports it as crashed.
+
+This covers publishing the stop, not enforcing it. If RECOVER dies, nothing else
+stops the robot. [docs/STOP_CHAIN.md](docs/STOP_CHAIN.md) lists every link from
+RECOVER to the robot with what was tested. That a stop halts a real GO2 is
+unverified.
+
 ### RESUME is exempt from cooldown
 
 `SafetyEnvelope.evaluate` skips the cooldown check when the action is

@@ -1,0 +1,1773 @@
+{
+ "kind": "software test with stand-ins for nav and driver; injected failures; no robot",
+ "command": "python3 scripts/stop_chain_faults.py --out results/stop_chain_faults.json",
+ "code": "5ed6300 or its child commit",
+ "load": "2 CPUs shared with 2 busy loops",
+ "times": "seconds; STOP hint 2.0, failure 5.0, restore 8.0, end 11.0",
+ "runs": [
+  {
+   "case": "hold, no failure",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ],
+   "zeros": {
+    "published": 179,
+    "at /helix/cmd_vel": 179,
+    "at the driver": 179
+   },
+   "longest_gap_s": {
+    "published": 0.06,
+    "at /helix/cmd_vel": 0.062,
+    "at the driver": 0.061
+   },
+   "hint_to_first_zero_at_driver_ms": 78.7,
+   "publish_call_max_ms": 4.9,
+   "latency_ms at /helix/cmd_vel": {
+    "median": 0.65,
+    "p99": 9.03,
+    "max": 10.07
+   },
+   "latency_ms at the driver": {
+    "median": 0.9,
+    "p99": 9.1,
+    "max": 10.14
+   }
+  },
+  {
+   "case": "hold, RECOVER killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.51,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.51,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.48,
+     "CRASH helix_recovery_node 1.486"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.48,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed and restarted",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.55,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.55,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.37,
+     "CRASH helix_recovery_node 1.413"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.37,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.47,
+     8.01
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.47,
+     8.01
+    ]
+   ],
+   "faults": [
+    [
+     6.53,
+     "CRASH helix_recovery_node 1.535"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.53,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.54,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ],
+    [
+     10.63,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed and restarted",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.51,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     8.02,
+     8.05
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     8.02,
+     8.05
+    ]
+   ],
+   "faults": [
+    [
+     5.51,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, nav killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "cruise, nav killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.48
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, nav frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.45
+    ],
+    [
+     8.01,
+     11.0
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, mux killed, then STOP",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     6.3,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.55,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     6.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed, liveness lock",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.38,
+     "CRASH helix_recovery_node 1.46"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.39,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, no failure",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ],
+   "zeros": {
+    "published": 179,
+    "at /helix/cmd_vel": 179,
+    "at the driver": 179
+   },
+   "longest_gap_s": {
+    "published": 0.059,
+    "at /helix/cmd_vel": 0.064,
+    "at the driver": 0.064
+   },
+   "hint_to_first_zero_at_driver_ms": 61.6,
+   "publish_call_max_ms": 1.4,
+   "latency_ms at /helix/cmd_vel": {
+    "median": 0.57,
+    "p99": 9.04,
+    "max": 10.38
+   },
+   "latency_ms at the driver": {
+    "median": 1.13,
+    "p99": 10.51,
+    "max": 11.22
+   }
+  },
+  {
+   "case": "hold, RECOVER killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.48,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.48,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.37,
+     "CRASH helix_recovery_node 1.372"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.38,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed and restarted",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.49,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.49,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.34,
+     "CRASH helix_recovery_node 1.322"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.35,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.52,
+     8.04
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.52,
+     8.04
+    ]
+   ],
+   "faults": [
+    [
+     6.31,
+     "CRASH helix_recovery_node 1.313"
+    ],
+    [
+     8.09,
+     "NETWORK helix_recovery_node stop_not_published"
+    ],
+    [
+     8.09,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.32,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.56,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ],
+    [
+     10.66,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed and restarted",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.54,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     7.06,
+     "NETWORK helix_recovery_node stop_not_published"
+    ],
+    [
+     7.06,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, nav killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "cruise, nav killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.46
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, nav frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.46
+    ],
+    [
+     8.02,
+     11.0
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, mux killed, then STOP",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     6.3,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.59,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     6.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed, liveness lock",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.38,
+     "CRASH helix_recovery_node 1.44"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.39,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, no failure",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ],
+   "zeros": {
+    "published": 176,
+    "at /helix/cmd_vel": 176,
+    "at the driver": 175
+   },
+   "longest_gap_s": {
+    "published": 0.141,
+    "at /helix/cmd_vel": 0.141,
+    "at the driver": 0.141
+   },
+   "hint_to_first_zero_at_driver_ms": 97.6,
+   "publish_call_max_ms": 1.5,
+   "latency_ms at /helix/cmd_vel": {
+    "median": 0.8,
+    "p99": 5.38,
+    "max": 6.07
+   },
+   "latency_ms at the driver": {
+    "median": 1.09,
+    "p99": 6.08,
+    "max": 6.13
+   }
+  },
+  {
+   "case": "hold, RECOVER killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.47,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.47,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.64,
+     "CRASH helix_recovery_node 1.634"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.64,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed and restarted",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.54,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.54,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.75,
+     "CRASH helix_recovery_node 1.762"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.75,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.53,
+     8.04
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.53,
+     8.04
+    ]
+   ],
+   "faults": [
+    [
+     6.49,
+     "CRASH helix_recovery_node 1.496"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.49,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.52,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ],
+    [
+     10.61,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed and restarted",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.5,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.52,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, nav killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "cruise, nav killed",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.46
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, nav frozen 3 s",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.5
+    ],
+    [
+     8.06,
+     11.0
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, mux killed, then STOP",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [
+    [
+     6.3,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.64,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     6.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed, liveness lock",
+   "rmw": "rmw_fastrtps_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.4,
+     "CRASH helix_recovery_node 1.423"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.4,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, no failure",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ],
+   "zeros": {
+    "published": 179,
+    "at /helix/cmd_vel": 179,
+    "at the driver": 178
+   },
+   "longest_gap_s": {
+    "published": 0.063,
+    "at /helix/cmd_vel": 0.063,
+    "at the driver": 0.063
+   },
+   "hint_to_first_zero_at_driver_ms": 101.2,
+   "publish_call_max_ms": 2.8,
+   "latency_ms at /helix/cmd_vel": {
+    "median": 0.76,
+    "p99": 7.01,
+    "max": 8.15
+   },
+   "latency_ms at the driver": {
+    "median": 1.08,
+    "p99": 8.2,
+    "max": 12.8
+   }
+  },
+  {
+   "case": "hold, RECOVER killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.47,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.47,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.38,
+     "CRASH helix_recovery_node 1.443"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.39,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed and restarted",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.52,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.52,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.34,
+     "CRASH helix_recovery_node 1.35"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.34,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.54,
+     8.03
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.54,
+     8.03
+    ]
+   ],
+   "faults": [
+    [
+     6.38,
+     "CRASH helix_recovery_node 1.383"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.38,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.52,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ],
+    [
+     10.62,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed and restarted",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     8.09,
+     8.11
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     8.09,
+     8.11
+    ]
+   ],
+   "faults": [
+    [
+     5.52,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.52,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, nav killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "cruise, nav killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.46
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, nav frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.46
+    ],
+    [
+     8.02,
+     11.0
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, mux killed, then STOP",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     6.3,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.58,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     6.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed, liveness lock",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.31,
+     "CRASH helix_recovery_node 1.373"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.32,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, no failure",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ],
+   "zeros": {
+    "published": 179,
+    "at /helix/cmd_vel": 179,
+    "at the driver": 179
+   },
+   "longest_gap_s": {
+    "published": 0.056,
+    "at /helix/cmd_vel": 0.061,
+    "at the driver": 0.061
+   },
+   "hint_to_first_zero_at_driver_ms": 70.1,
+   "publish_call_max_ms": 2.9,
+   "latency_ms at /helix/cmd_vel": {
+    "median": 0.82,
+    "p99": 11.7,
+    "max": 13.28
+   },
+   "latency_ms at the driver": {
+    "median": 1.14,
+    "p99": 11.87,
+    "max": 13.35
+   }
+  },
+  {
+   "case": "hold, RECOVER killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.52,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.52,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.38,
+     "CRASH helix_recovery_node 1.39"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.38,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed and restarted",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.47,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.47,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.39,
+     "CRASH helix_recovery_node 1.38"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.39,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.49,
+     8.03
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.49,
+     8.03
+    ]
+   ],
+   "faults": [
+    [
+     6.34,
+     "CRASH helix_recovery_node 1.361"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.34,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.49,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ],
+    [
+     10.5,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed and restarted",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     8.11,
+     8.11
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     8.11,
+     8.11
+    ]
+   ],
+   "faults": [
+    [
+     5.51,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.5,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, nav killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "cruise, nav killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.47
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, nav frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.51
+    ],
+    [
+     8.05,
+     11.0
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, mux killed, then STOP",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     6.3,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.61,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     6.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed, liveness lock",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.33,
+     "CRASH helix_recovery_node 1.371"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.33,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, no failure",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ],
+   "zeros": {
+    "published": 179,
+    "at /helix/cmd_vel": 179,
+    "at the driver": 179
+   },
+   "longest_gap_s": {
+    "published": 0.057,
+    "at /helix/cmd_vel": 0.062,
+    "at the driver": 0.062
+   },
+   "hint_to_first_zero_at_driver_ms": 79.0,
+   "publish_call_max_ms": 1.0,
+   "latency_ms at /helix/cmd_vel": {
+    "median": 0.94,
+    "p99": 8.07,
+    "max": 8.85
+   },
+   "latency_ms at the driver": {
+    "median": 1.12,
+    "p99": 8.26,
+    "max": 8.91
+   }
+  },
+  {
+   "case": "hold, RECOVER killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.51,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.51,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.72,
+     "CRASH helix_recovery_node 1.726"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.72,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed and restarted",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.52,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.52,
+     11.0
+    ]
+   ],
+   "faults": [
+    [
+     6.74,
+     "CRASH helix_recovery_node 1.745"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.74,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.51,
+     8.01
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.51,
+     8.01
+    ]
+   ],
+   "faults": [
+    [
+     6.38,
+     "CRASH helix_recovery_node 1.387"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.38,
+     "LOG_ONLY"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.51,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ],
+    [
+     10.51,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux killed and restarted",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.52,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, mux frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     5.51,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     2.0,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, nav killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "cruise, nav killed",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.46
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, nav frozen 3 s",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     5.0,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [
+    [
+     5.0,
+     5.47
+    ],
+    [
+     8.04,
+     11.0
+    ]
+   ],
+   "faults": [],
+   "hints": []
+  },
+  {
+   "case": "cruise, mux killed, then STOP",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [
+    [
+     6.3,
+     11.0
+    ]
+   ],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.6,
+     "NETWORK helix_recovery_node stop_not_delivered"
+    ]
+   ],
+   "hints": [
+    [
+     6.01,
+     "STOP_AND_HOLD"
+    ]
+   ]
+  },
+  {
+   "case": "hold, RECOVER killed, liveness lock",
+   "rmw": "rmw_cyclonedds_cpp",
+   "moves_hold_last_s": [],
+   "moves_deadman_s": [],
+   "faults": [
+    [
+     6.29,
+     "CRASH helix_recovery_node 1.341"
+    ]
+   ],
+   "hints": [
+    [
+     2.01,
+     "STOP_AND_HOLD"
+    ],
+    [
+     6.29,
+     "LOG_ONLY"
+    ]
+   ]
+  }
+ ]
+}

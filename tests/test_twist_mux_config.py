@@ -9,6 +9,7 @@ lives in ``src/helix_bringup/test/`` and runs in the ROS CI job.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
@@ -58,3 +59,13 @@ def test_topic_names_match_documented_wiring():
     assert topics["teleop"]["topic"] == "/teleop/cmd_vel"
     assert topics["helix_recovery"]["topic"] == "/helix/cmd_vel"
     assert topics["navigation"]["topic"] == "/nav/cmd_vel"
+
+
+def test_every_launch_file_that_starts_the_mux_checks_its_output():
+    """RECOVER only notices a masked stop when mux_output_topic is set."""
+    root = Path(__file__).resolve().parent.parent
+    launchers = [
+        p for p in [*root.glob("launch/*.py"), *root.glob("src/*/launch/*.py")]
+        if re.search(r"""executable=["']twist_mux["']""", p.read_text())]
+    assert len(launchers) >= 2
+    assert [p.name for p in launchers if "mux_output_topic" not in p.read_text()] == []
