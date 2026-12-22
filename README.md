@@ -47,6 +47,9 @@ A separate gate in front of the driver, `helix_gate`, keeps a stop in force when
 
 ## Results (held-out, pre-registered)
 
+These results are from the November 2026 code. The stop and freeze handling added since then
+([command_safety.md](docs/v3/command_safety.md)) changed the healer, and the studies were not rerun.
+
 The healer was developed on one pipeline (a navigation stack, `nav.spec`). It was then frozen and run once on a
 second pipeline it had never seen (a manipulation stack, `manip.spec`). That pipeline has a lifecycle camera with a
 backup, a detector that latches when its input disappears, a tracker, an arm planner, a controller and a gripper.
