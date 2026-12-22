@@ -113,12 +113,64 @@ TEST(Mode, ObservingNeverStopsNorWrites) {
   EXPECT_FALSE(fs::exists(d.file()));
 }
 
-TEST(PauseClock, LeavesOutOnlyLongGaps) {
-  PauseClock c(0.5);
+// Two healers may share a file. Read only at startup, the other one's stop was lost when it died.
+TEST(Mode, FindsAStopAnotherHealerWrote) {
+  TmpDir d;
+  Mode a(false, d.file()), b(false, d.file());
+  b.ready();
+  EXPECT_EQ(b.refresh(), "");
+  EXPECT_FALSE(b.stop_asserted());
+  a.stop("controller");
+  EXPECT_NE(b.refresh(), "");
+  EXPECT_EQ(b.text(), "SAFE_STOP controller");
+  EXPECT_EQ(b.refresh(), "");  // reported once
+  fs::remove(d.file());
+  b.refresh();
+  EXPECT_TRUE(b.stopped());  // deleting the file releases nothing in a running healer
+}
+
+TEST(Mode, ReadyLooksAtTheFileFirst) {
+  TmpDir d;
+  Mode m(false, d.file());
+  std::ofstream(d.file()) << "x\n";
+  m.ready();
+  EXPECT_TRUE(m.stop_asserted());
+}
+
+TEST(Mode, AFileThatCannotBeCheckedIsAStop) {
+  for (const bool replaced : {false, true}) {
+    TmpDir d;
+    Mode m(false, d.file("sub/stop.latch"));
+    m.ready();
+    fs::remove_all(d.p / "sub");
+    if (replaced) std::ofstream(d.file("sub")) << "x";  // the parent is a file now: ENOTDIR
+    EXPECT_NE(m.refresh(), "");
+    EXPECT_EQ(m.text(), "SAFE_STOP stop_latch_file");
+  }
+}
+
+TEST(PauseClock, LeavesOutShortStallsButKeepsTheirInput) {
+  PauseClock c(0.1);
   EXPECT_DOUBLE_EQ(c.now(0.1), 0.1);
-  EXPECT_DOUBLE_EQ(c.now(0.5), 0.5);
-  EXPECT_DOUBLE_EQ(c.now(10.5), 0.5);  // stopped for 10 s
-  EXPECT_DOUBLE_EQ(c.now(10.6), 0.6);
-  EXPECT_DOUBLE_EQ(c.now(10.55), 0.6);  // another thread with a slightly older reading
-  EXPECT_DOUBLE_EQ(c.paused(), 10.0);
+  EXPECT_DOUBLE_EQ(c.now(0.4), 0.1);  // 0.3 s stall
+  EXPECT_FALSE(c.settling(0.4));
+  EXPECT_DOUBLE_EQ(c.now(0.45), 0.15);
+  EXPECT_EQ(c.freezes(), 0);
+}
+
+TEST(PauseClock, StandsStillAfterAFreezeUntilQueuesAreEmpty) {
+  PauseClock c(0.1);
+  EXPECT_DOUBLE_EQ(c.now(0.1), 0.1);
+  EXPECT_NEAR(c.now(10.1), 0.1, 1e-9);
+  EXPECT_EQ(c.freezes(), 1);
+  EXPECT_DOUBLE_EQ(c.last_freeze_s(), 10.0);
+  double t = 0;
+  for (double raw = 10.1; raw < 11.08; raw += 0.05) {
+    EXPECT_TRUE(c.settling(raw));
+    t = c.now(raw);
+  }
+  EXPECT_NEAR(t, 0.1, 1e-9);
+  EXPECT_FALSE(c.settling(11.11));
+  EXPECT_NEAR(c.now(11.2), 0.2, 1e-9);
+  EXPECT_NEAR(c.now(11.15), 0.2, 1e-9);  // another thread with a slightly older reading
 }

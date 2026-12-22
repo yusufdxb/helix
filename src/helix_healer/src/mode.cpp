@@ -52,11 +52,7 @@ Mode::Mode(bool observe, std::string latch_file) : observe_(observe), file_(std:
   struct stat st {};
   if (::stat(file_.c_str(), &st) == 0) {
     if (!S_ISREG(st.st_mode)) refuse("not a regular file");
-    stopped_ = true;
-    std::ifstream in(file_);
-    for (std::string l; std::getline(in, l);)
-      if (!l.empty()) add(stops_, l);
-    if (stops_.empty()) stops_.push_back("unknown");
+    refresh_locked();
     return;
   }
   if (errno != ENOENT) refuse(std::strerror(errno));
@@ -69,9 +65,37 @@ Mode::Mode(bool observe, std::string latch_file) : observe_(observe), file_(std:
   ::unlink(probe.c_str());
 }
 
+std::string Mode::refresh_locked() {
+  if (observe_ || stopped_ || file_.empty()) return "";
+  struct stat st {};
+  std::string why;
+  if (::stat(file_.c_str(), &st) == 0) {
+    std::ifstream in(file_);
+    for (std::string l; std::getline(in, l);)
+      if (!l.empty()) add(stops_, l);
+    if (stops_.empty()) stops_.push_back("unknown");
+    why = "a stop is latched in " + file_;
+  } else if (errno != ENOENT) {
+    why = "cannot check " + file_ + ": " + std::strerror(errno);
+  } else {
+    const auto dir = std::filesystem::path(file_).parent_path();
+    if (dir.empty() || ::stat(dir.c_str(), &st) == 0) return "";
+    why = "cannot check " + file_ + ": its directory is gone";
+  }
+  if (stops_.empty()) stops_.push_back("stop_latch_file");
+  stopped_ = true;
+  return why;
+}
+
+std::string Mode::refresh() {
+  std::lock_guard lk(mu_);
+  return refresh_locked();
+}
+
 std::string Mode::stop(const std::string& what) {
   std::lock_guard lk(mu_);
   if (observe_) return "";
+  // mu_ is held until the file is written, so nobody hears of a stop that another healer cannot find.
   stopped_ = true;
   if (!add(stops_, what) || file_.empty()) return "";
   return append(file_, what + "\n");
@@ -84,6 +108,7 @@ void Mode::degraded(const std::string& what) {
 
 void Mode::ready() {
   std::lock_guard lk(mu_);
+  refresh_locked();
   ready_ = true;
 }
 
@@ -122,19 +147,40 @@ bool Mode::stop_asserted() const {
 
 double PauseClock::now(double raw) {
   std::lock_guard lk(mu_);
-  if (raw - last_ > max_gap_) paused_ += raw - last_;
+  const double gap = raw - last_;
+  if (gap > max_gap_) {
+    paused_ += gap;
+    if (gap >= kFreezeS) {
+      ++freezes_;
+      last_freeze_ = gap;
+      settle_until_ = raw + kSettleS;
+    }
+  } else if (gap > 0 && last_ < settle_until_) {
+    paused_ += std::min(raw, settle_until_) - last_;
+  }
   last_ = std::max(last_, raw);
   return last_ - paused_;
 }
 
-void PauseClock::set_max_gap(double s) {
+bool PauseClock::settling(double raw) {
+  now(raw);
   std::lock_guard lk(mu_);
-  max_gap_ = s;
+  return last_ < settle_until_;
 }
 
-double PauseClock::paused() const {
+int PauseClock::freezes() const {
   std::lock_guard lk(mu_);
-  return paused_;
+  return freezes_;
+}
+
+double PauseClock::last_freeze_s() const {
+  std::lock_guard lk(mu_);
+  return last_freeze_;
+}
+
+void PauseClock::set_max_gap(double x) {
+  std::lock_guard lk(mu_);
+  max_gap_ = x;
 }
 
 }  // namespace helix_healer

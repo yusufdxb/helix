@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from conftest import LATCHED
+from conftest import LATCHED, exe
 from std_msgs.msg import Bool
 from test_healer_graph import FAST, Mux, demo, pid_of, repairs, settle, texts, watch_modes
 
@@ -69,6 +69,33 @@ def test_healer_frozen_briefly_needs_a_fresh_message(graph):
     t = freeze(graph, p, 1, lambda: os.kill(pid_of(graph, "ctl"), signal.SIGSTOP))
     graph.until(lambda: repairs(graph), 20, "the dead source to be found")
     assert released(stop, t) == []
+
+
+def test_a_step_back_during_a_freeze_does_not_make_queued_messages_fresh(graph, wall_clock):
+    """Reviewer's case against comparing source stamps: 1.5 s frozen, the source dead, the clock 1 s back."""
+    _, stop = watch_modes(graph)
+    p = graph.healer(FAST + demo("ctl", "/x", 100, tag=graph.tmp), wall_clock.env)
+    settle(graph)
+
+    def meanwhile():
+        os.kill(pid_of(graph, "ctl"), signal.SIGSTOP)
+        wall_clock.step(-1)
+    t = freeze(graph, p, 1.5, meanwhile)
+    graph.until(lambda: repairs(graph), 20, "the dead source to be found")
+    assert released(stop, t) == []
+
+
+def test_healer_on_another_clock_releases_after_a_freeze(graph, wall_clock):
+    """Its wall clock is 5 s off the sources'. Only the healer sees the shift."""
+    _, stop = watch_modes(graph)
+    graph.without_shared_memory()
+    wall_clock.step(5)
+    spec = FAST + demo("ctl", "/x", tag=graph.tmp).replace("exec ctl @helix_demo/demo_node", f"exec ctl /usr/bin/env -u LD_PRELOAD {exe('helix_demo', 'demo_node')}")
+    p = graph.healer(spec, wall_clock.env)
+    settle(graph)
+    t = freeze(graph, p, 1.5)
+    graph.until(lambda: released(stop, t), 20, "release")
+    assert repairs(graph) == []
 
 
 def test_queued_motion_is_not_motion_after_the_stop(graph):

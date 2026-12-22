@@ -163,6 +163,9 @@ rules for exits and a learned detector for slow symptoms, is untested.
   - at launch shutdown the healer restarts nodes for about 50 ms before it sees launch exit and releases them;
   - it cannot repair composable nodes inside a shared container one at a time;
   - the attach test is a single run.
+- **A subscriber can go deaf on Fast DDS, for reasons we have not found.** In 4 of 60 test runs a frozen or restarted process never again
+  heard a node that was publishing normally. HELIX then restarts a healthy node, or keeps the stop asserted. It was not seen with
+  Cyclone DDS ([details](docs/v3/command_safety.md#limits)).
 - **The common-mode hold is unit-tested only.** It holds for 2 s when unrelated nodes go stale together. No scenario has exercised it.
 
 ## Quick start

@@ -70,30 +70,30 @@ class HelixMonitorNode : public rclcpp::Node {
 
     const auto sensor = rclcpp::SensorDataQoS();
     imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
-        "/utlidar/imu", sensor, [this](const sensor_msgs::msg::Imu& m, const rclcpp::MessageInfo& info) {
+        "/utlidar/imu", sensor, [this](const sensor_msgs::msg::Imu& m) {
           s_.stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9;
           // float64 on the wire; rounded to float32 like the offline harness so thresholds transfer exactly.
           auto f = [](double x) { return static_cast<double>(static_cast<float>(x)); };
           s_.v = {f(m.angular_velocity.x), f(m.angular_velocity.y), f(m.angular_velocity.z),
                   f(m.linear_acceleration.x), f(m.linear_acceleration.y), f(m.linear_acceleration.z)};
-          feed("lidar_imu", info);
+          feed("lidar_imu");
         });
     sport_sub_ = create_subscription<unitree_go::msg::SportModeState>(
-        "/sportmodestate", sensor, [this](const unitree_go::msg::SportModeState& m, const rclcpp::MessageInfo& info) {
+        "/sportmodestate", sensor, [this](const unitree_go::msg::SportModeState& m) {
           s_.stamp = m.stamp.sec + m.stamp.nanosec * 1e-9;
           s_.v.clear();
           push_imu(s_.v, m.imu_state);
           for (int i = 0; i < 3; ++i) s_.v.push_back(m.velocity[i]);
           s_.v.push_back(m.yaw_speed);
-          feed("sport", info);
+          feed("sport");
         });
     low_sub_ = create_subscription<unitree_go::msg::LowState>(
-        "/lowstate", sensor, [this](const unitree_go::msg::LowState& m, const rclcpp::MessageInfo& info) {
+        "/lowstate", sensor, [this](const unitree_go::msg::LowState& m) {
           s_.stamp = m.tick * 1e-3;
           s_.v.clear();
           push_imu(s_.v, m.imu_state);
           for (int i = 0; i < 12; ++i) s_.v.push_back(m.motor_state[i].dq);
-          feed("low", info);
+          feed("low");
         });
     if (cfg_->has_stop) {
       req_sub_ = create_subscription<unitree_api::msg::Request>(
@@ -105,7 +105,7 @@ class HelixMonitorNode : public rclcpp::Node {
           });
     }
     timer_ = create_wall_timer(std::chrono::duration<double>(1.0 / tick_hz), [this] { step(now_s()); });
-    t_start_ = last_raw_ = now_s();
+    t_start_ = last_raw_ = observed_ = now_s();
     max_gap_ = std::max(0.1, 3.0 / tick_hz);
     // Cyclone DDS waits on a wall-clock deadline: after a wall-clock step back a node that receives
     // nothing sleeps until the clock has caught up, which would mute the silence alarms. Wake it.
@@ -131,31 +131,29 @@ class HelixMonitorNode : public rclcpp::Node {
  private:
   double now_s() { return clock_.now().seconds(); }
 
-  // Monitor time: steady, without the time this process was frozen (SIGSTOP, a stalled host). Otherwise
-  // a freeze would run out the clear time of a raised fault with nothing observed.
+  // Monitor time: steady, but only while this node observes. The time a stall or a freeze took is left
+  // out, or it would run out the clear time of a raised fault with nothing seen. After a freeze of 0.5 s
+  // or more, time stands still and input is dropped for 1 s more, because it may have waited in a queue.
+  // The samples' own stamps are not used for this: they come from the robot's clock, not from ours.
   double awake(double raw) {
-    if (raw - last_raw_ > max_gap_) {
-      paused_ += raw - last_raw_;
-      resumed_ = raw;
+    const double gap = raw - last_raw_;
+    if (gap > max_gap_) {
+      paused_ += gap;
+      if (gap >= 0.5) settle_until_ = raw + 1.0;
       sv_->drop_evidence();  // the stop deadline still runs on real time, so the verdict fails closed
+    } else if (last_raw_ < settle_until_) {
+      paused_ += std::min(raw, settle_until_) - last_raw_;
     }
     last_raw_ = raw;
+    if (raw >= settle_until_) observed_ = raw;
     return raw - paused_;
   }
+  bool settling() const { return last_raw_ < settle_until_; }
 
-  // For a second after a freeze, a sample counts only if its source stamp shows that it did not wait in
-  // the queue. A wall-clock step can only make this reject samples.
-  bool fresh(const rclcpp::MessageInfo& info, double raw) const {
-    if (raw - resumed_ > 1.0) return true;
-    const auto src = std::chrono::nanoseconds(info.get_rmw_message_info().source_timestamp);
-    const auto age = std::chrono::system_clock::now().time_since_epoch() - src;
-    return src.count() > 0 && std::abs(std::chrono::duration<double>(age).count()) < 0.2;
-  }
-
-  void feed(const char* stream, const rclcpp::MessageInfo& info) {
+  void feed(const char* stream) {
     const double raw = now_s();
     const double t = awake(raw);
-    if (!fresh(info, raw)) return;
+    if (settling()) return;
     ++seen_[stream];
     ev_.clear();
     s_.t = t;
@@ -167,6 +165,11 @@ class HelixMonitorNode : public rclcpp::Node {
 
   void step(double t) {
     last_step_ = t;
+    // While it is frozen or settling this node sees nothing, and repeated freezes could keep it that way.
+    const double blind = t - observed_;
+    const double awake_t = awake(t);
+    if (blind > 3.0 && !blind_) publish({{awake_t, "not_running", "all", blind_ = true, blind}});
+    else if (blind_ && !settling()) publish({{awake_t, "not_running", "all", blind_ = false, blind}});
     // A stream that never appears is not monitored by its own checks, so a monitor restarted while a
     // sensor is dead would look healthy. Report it as a fault until the first sample arrives.
     if (t - t_start_ > 5.0) {
@@ -179,7 +182,7 @@ class HelixMonitorNode : public rclcpp::Node {
       }
     }
     ev_.clear();
-    cfg_->monitor.tick(awake(t), ev_);
+    if (!settling()) cfg_->monitor.tick(awake_t, ev_);
     publish(ev_);
     helix_monitor::StopResult r;
     if (!sv_->tick(t, r)) return;
@@ -210,7 +213,8 @@ class HelixMonitorNode : public rclcpp::Node {
 
   rclcpp::Clock clock_;
   double t_start_ = 0.0;
-  double last_raw_ = 0.0, paused_ = 0.0, resumed_ = -1e18, max_gap_ = 0.1;
+  double last_raw_ = 0.0, paused_ = 0.0, settle_until_ = -1.0, observed_ = 0.0, max_gap_ = 0.1;
+  bool blind_ = false;
   std::set<std::string> silent_;
   std::map<std::string, std::size_t> seen_;
   std::unique_ptr<helix_monitor::Config> cfg_;
