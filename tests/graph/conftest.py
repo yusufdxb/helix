@@ -20,6 +20,7 @@ import rclpy
 from ament_index_python.packages import get_package_prefix
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.utilities import get_rmw_implementation_identifier
 
 HERE = Path(__file__).resolve().parent
 _domains = itertools.count(os.getpid())
@@ -110,6 +111,12 @@ class Graph:
         self.node = rclpy.create_node("observer", context=self.ctx)
         self.ex = SingleThreadedExecutor(context=self.ctx)
         self.ex.add_node(self.node)
+
+    def without_shared_memory(self) -> None:
+        """Fast DDS over loopback UDP for the processes started from now on. For tests that freeze or kill a
+        subscriber and then need delivery: see the Fast DDS limit in docs/v3/command_safety.md."""
+        if get_rmw_implementation_identifier() == "rmw_fastrtps_cpp":
+            self.env.update(ROS_LOCALHOST_ONLY="0", FASTRTPS_DEFAULT_PROFILES_FILE=str(HERE / "fastdds_udp_loopback.xml"))
 
     def run(self, argv, name="proc", env=None) -> subprocess.Popen:
         log = open(self.tmp / f"{name}.{len(self.procs)}.log", "w")

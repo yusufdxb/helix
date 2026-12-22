@@ -106,6 +106,7 @@ def test_repeated_stopmove_on_a_moving_robot_is_failed(graph):
 
 def test_monitor_restarted_during_a_fault_reports_it(graph):
     """Before: a sensor that was already dead when the monitor (re)started was never reported on a topic."""
+    graph.without_shared_memory()
     m = Mon(graph)
     m.ready()
     m.feeding = False

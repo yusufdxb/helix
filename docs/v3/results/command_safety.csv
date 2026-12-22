@@ -1,0 +1,148 @@
+run,test,passed,failed,skipped,measured_s,min,median,max
+cyclone,test_a_frozen_subscriber_does_not_hold_up_the_stop,30,0,0,,,,
+cyclone,test_a_later_handover_does_not_clear_a_stop,30,0,0,,,,
+cyclone,test_a_restarted_healer_does_not_report_ok_without_evidence,30,0,0,,,,
+cyclone,test_a_stop_holds_when_a_process_fails[dies-healer],30,0,0,,,,
+cyclone,test_a_stop_holds_when_a_process_fails[dies-mux],30,0,0,,,,
+cyclone,test_a_stop_holds_when_a_process_fails[freezes-healer],30,0,0,,,,
+cyclone,test_a_stop_holds_when_a_process_fails[freezes-mux],30,0,0,,,,
+cyclone,test_a_stop_holds_when_a_process_fails[restarts-healer],30,0,0,,,,
+cyclone,test_a_stop_holds_when_a_process_fails[restarts-mux],30,0,0,,,,
+cyclone,test_a_stop_holds_when_the_controller_comes_back,30,0,0,,,,
+cyclone,test_a_stop_survives_a_killed_healer,30,0,0,,,,
+cyclone,test_acting_healer_publishes_no_command_topic,30,0,0,,,,
+cyclone,test_broken_stop_publisher_is_visible_and_recovers[blocks],30,0,0,,,,
+cyclone,test_broken_stop_publisher_is_visible_and_recovers[fails],30,0,0,,,,
+cyclone,test_delivery_after_a_step_back,30,0,0,publish_gap_s,0.100,0.147,0.149
+cyclone,test_delivery_after_a_step_back,30,0,0,delivery_gap_s,0.100,0.147,0.600
+cyclone,test_diagnostics_level_of_a_healthy_node_is_ok,30,0,0,,,,
+cyclone,test_failed_fallback_is_a_stop,30,0,0,,,,
+cyclone,test_healer_paused_does_not_blame_healthy_nodes,30,0,0,detect_s,0.238,0.338,0.568
+cyclone,test_known_gap_step_back_reopens_a_mux_whose_healer_is_dead,0,0,30,,,,
+cyclone,test_known_gap_the_last_command_before_a_stop_is_motion,30,0,0,,,,
+cyclone,test_known_gap_without_a_latch_file_a_healer_restart_releases_the_stop,30,0,0,,,,
+cyclone,test_monitor_restarted_during_a_fault_reports_it,30,0,0,,,,
+cyclone,test_mux_locks_when_the_healer_goes_silent[Signals.SIGKILL],30,0,0,silence_to_lock_s,0.000,0.000,0.128
+cyclone,test_mux_locks_when_the_healer_goes_silent[Signals.SIGSTOP],30,0,0,silence_to_lock_s,0.360,0.450,0.502
+cyclone,test_mux_stays_locked_across_restarts_during_a_stop,30,0,0,,,,
+cyclone,test_mux_stop_reaches_the_command_topic,30,0,0,stop_to_silence_s,0.000,0.000,0.046
+cyclone,test_nothing_outlives_a_killed_healer,30,0,0,,,,
+cyclone,test_observing_healer_has_no_stop_topic_and_does_nothing[every node act=0],30,0,0,,,,
+cyclone,test_observing_healer_has_no_stop_topic_and_does_nothing[parameter],30,0,0,,,,
+cyclone,test_only_stopmove_counts_as_a_stop,30,0,0,,,,
+cyclone,test_publishes_only_faults_and_verdicts,30,0,0,,,,
+cyclone,test_repeated_stopmove_on_a_moving_robot_is_failed,30,0,0,,,,
+cyclone,test_second_healer_cannot_talk_over_a_stop,29,1,0,,,,
+cyclone,test_stop_at_the_moment_of_a_step_back,0,0,30,,,,
+cyclone,test_stop_that_the_mux_ignores_is_an_error,30,0,0,,,,
+cyclone,test_unexpected_publisher_is_reported,30,0,0,,,,
+cyclone,test_use_sim_time[jumping],30,0,0,detect_s,0.223,0.329,0.714
+cyclone,test_use_sim_time[none],30,0,0,detect_s,0.216,0.339,0.464
+cyclone,test_use_sim_time[paused],30,0,0,detect_s,0.246,0.342,0.566
+cyclone,test_wall_clock_step_back_does_not_mute_the_healer,30,0,0,detect_s,0.550,0.571,0.572
+cyclone,test_wall_clock_step_back_does_not_mute_the_monitor,30,0,0,,,,
+cyclone,test_wall_clock_step_back_then_healer_dies,30,0,0,silence_to_lock_s,0.380,0.466,0.497
+cyclone,test_wall_clock_step_back_with_a_mux,30,0,0,stop_to_silence_s,0.000,0.000,0.000
+cyclone,test_wall_clock_step_forward,30,0,0,detect_s,0.240,0.260,0.262
+fastdds,test_a_frozen_subscriber_does_not_hold_up_the_stop,30,0,0,,,,
+fastdds,test_a_later_handover_does_not_clear_a_stop,30,0,0,,,,
+fastdds,test_a_restarted_healer_does_not_report_ok_without_evidence,30,0,0,,,,
+fastdds,test_a_stop_holds_when_a_process_fails[dies-healer],30,0,0,,,,
+fastdds,test_a_stop_holds_when_a_process_fails[dies-mux],30,0,0,,,,
+fastdds,test_a_stop_holds_when_a_process_fails[freezes-healer],30,0,0,,,,
+fastdds,test_a_stop_holds_when_a_process_fails[freezes-mux],30,0,0,,,,
+fastdds,test_a_stop_holds_when_a_process_fails[restarts-healer],30,0,0,,,,
+fastdds,test_a_stop_holds_when_a_process_fails[restarts-mux],30,0,0,,,,
+fastdds,test_a_stop_holds_when_the_controller_comes_back,30,0,0,,,,
+fastdds,test_a_stop_survives_a_killed_healer,30,0,0,,,,
+fastdds,test_acting_healer_publishes_no_command_topic,30,0,0,,,,
+fastdds,test_broken_stop_publisher_is_visible_and_recovers[blocks],30,0,0,,,,
+fastdds,test_broken_stop_publisher_is_visible_and_recovers[fails],30,0,0,,,,
+fastdds,test_delivery_after_a_step_back,30,0,0,publish_gap_s,0.100,0.100,0.103
+fastdds,test_delivery_after_a_step_back,30,0,0,delivery_gap_s,0.100,0.100,0.106
+fastdds,test_diagnostics_level_of_a_healthy_node_is_ok,30,0,0,,,,
+fastdds,test_failed_fallback_is_a_stop,30,0,0,,,,
+fastdds,test_healer_paused_does_not_blame_healthy_nodes,29,1,0,detect_s,0.220,0.240,0.241
+fastdds,test_known_gap_step_back_reopens_a_mux_whose_healer_is_dead,30,0,0,,,,
+fastdds,test_known_gap_the_last_command_before_a_stop_is_motion,30,0,0,,,,
+fastdds,test_known_gap_without_a_latch_file_a_healer_restart_releases_the_stop,30,0,0,,,,
+fastdds,test_monitor_restarted_during_a_fault_reports_it,27,3,0,,,,
+fastdds,test_mux_locks_when_the_healer_goes_silent[Signals.SIGKILL],30,0,0,silence_to_lock_s,0.000,0.000,0.000
+fastdds,test_mux_locks_when_the_healer_goes_silent[Signals.SIGSTOP],30,0,0,silence_to_lock_s,0.400,0.450,0.450
+fastdds,test_mux_stays_locked_across_restarts_during_a_stop,30,0,0,,,,
+fastdds,test_mux_stop_reaches_the_command_topic,30,0,0,stop_to_silence_s,0.000,0.000,0.000
+fastdds,test_nothing_outlives_a_killed_healer,30,0,0,,,,
+fastdds,test_observing_healer_has_no_stop_topic_and_does_nothing[every node act=0],30,0,0,,,,
+fastdds,test_observing_healer_has_no_stop_topic_and_does_nothing[parameter],30,0,0,,,,
+fastdds,test_only_stopmove_counts_as_a_stop,30,0,0,,,,
+fastdds,test_publishes_only_faults_and_verdicts,30,0,0,,,,
+fastdds,test_repeated_stopmove_on_a_moving_robot_is_failed,30,0,0,,,,
+fastdds,test_second_healer_cannot_talk_over_a_stop,30,0,0,,,,
+fastdds,test_stop_at_the_moment_of_a_step_back,30,0,0,step_to_stop_s,0.003,0.010,0.010
+fastdds,test_stop_at_the_moment_of_a_step_back,30,0,0,stop_to_silence_s,0.000,0.000,0.000
+fastdds,test_stop_that_the_mux_ignores_is_an_error,30,0,0,,,,
+fastdds,test_unexpected_publisher_is_reported,30,0,0,,,,
+fastdds,test_use_sim_time[jumping],30,0,0,detect_s,0.257,0.262,0.280
+fastdds,test_use_sim_time[none],30,0,0,detect_s,0.240,0.260,0.280
+fastdds,test_use_sim_time[paused],30,0,0,detect_s,0.255,0.266,0.279
+fastdds,test_wall_clock_step_back_does_not_mute_the_healer,30,0,0,detect_s,0.510,0.530,0.571
+fastdds,test_wall_clock_step_back_does_not_mute_the_monitor,30,0,0,,,,
+fastdds,test_wall_clock_step_back_then_healer_dies,30,0,0,silence_to_lock_s,0.380,0.463,0.491
+fastdds,test_wall_clock_step_back_with_a_mux,30,0,0,stop_to_silence_s,0.000,0.000,0.000
+fastdds,test_wall_clock_step_forward,30,0,0,detect_s,0.231,0.260,0.280
+fastdds_final_two,test_healer_paused_does_not_blame_healthy_nodes,30,0,0,detect_s,0.238,0.241,0.320
+fastdds_final_two,test_monitor_restarted_during_a_fault_reports_it,30,0,0,,,,
+unmodified_v3_cyclone,test_a_frozen_subscriber_does_not_hold_up_the_stop,0,1,0,,,,
+unmodified_v3_cyclone,test_a_later_handover_does_not_clear_a_stop,0,1,0,,,,
+unmodified_v3_cyclone,test_a_restarted_healer_does_not_report_ok_without_evidence,0,1,0,,,,
+unmodified_v3_cyclone,test_a_stop_survives_a_killed_healer,0,1,0,,,,
+unmodified_v3_cyclone,test_acting_healer_publishes_no_command_topic,0,1,0,,,,
+unmodified_v3_cyclone,test_broken_stop_publisher_is_visible_and_recovers[blocks],0,1,0,,,,
+unmodified_v3_cyclone,test_broken_stop_publisher_is_visible_and_recovers[fails],0,1,0,,,,
+unmodified_v3_cyclone,test_diagnostics_level_of_a_healthy_node_is_ok,0,1,0,,,,
+unmodified_v3_cyclone,test_failed_fallback_is_a_stop,1,0,0,,,,
+unmodified_v3_cyclone,test_healer_paused_does_not_blame_healthy_nodes,0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_configuration_refuses_to_start[rate lidar_imu min_hz=20 max_hz=400 timeout_s=0.5 group joints low ch=6 7 8 raw=1 quiet=0.2 moving=1.0 stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=0 require_raw=0 -params2],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_configuration_refuses_to_start[rate lidar_imu min_hz=20 max_hz=400 timeout_s=0.5 group joints low ch=6 7 8 raw=1 quiet=0.2 moving=1.0 stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=1 require_raw=1 -params3],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_configuration_refuses_to_start[rate lidar_imu min_hz=20 max_hz=400 timeout_s=0.5 group joints low ch=6 7 8 raw=1 quiet=0.2 moving=1.0 stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=1 require_raw=1 -params4],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_configuration_refuses_to_start[rate lidar_imu min_hz=20 max_hz=400 timeout_s=0.5 group joints low ch=6 7 8 raw=1 quiet=0.2 moving=1.0 stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=1 require_raw=1 -params5],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_configuration_refuses_to_start[rate lidar_imu min_hz=20 max_hz=400 timeout_s=0.5 group joints low ch=6 7 8 raw=1 quiet=0.2 moving=nan stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=1 require_raw=1 -params1],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_configuration_refuses_to_start[rate lidar_imu min_hz=20 max_hz=400 timeout_s=inf group joints low ch=6 7 8 raw=1 quiet=0.2 moving=1.0 stop window_s=0.5 deadline_s=2 stale_s=0.3 min_groups=1 require_raw=1 -params0],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_ros_parameter_refuses_to_start[agent_dtx_min_samples-5000000000],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_ros_parameter_refuses_to_start[agent_dtx_ratio-.inf],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_ros_parameter_refuses_to_start[agent_dtx_ratio-.nan],1,0,0,,,,
+unmodified_v3_cyclone,test_invalid_ros_parameter_refuses_to_start[agent_gen_probation_s-.inf],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_ros_parameter_refuses_to_start[agent_lkg_hold_s-.inf],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_spec_refuses_to_start[healer confirm_s=inf],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_spec_refuses_to_start[healer max_attempts=nan],1,0,0,,,,
+unmodified_v3_cyclone,test_invalid_spec_refuses_to_start[healer tick_hz=nan],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_spec_refuses_to_start[healer verify_s=nan],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_spec_refuses_to_start[healer window_s=1],0,1,0,,,,
+unmodified_v3_cyclone,test_invalid_spec_refuses_to_start[healer window_s=inf],0,1,0,,,,
+unmodified_v3_cyclone,test_known_gap_step_back_reopens_a_mux_whose_healer_is_dead,0,0,1,,,,
+unmodified_v3_cyclone,test_monitor_restarted_during_a_fault_reports_it,0,1,0,,,,
+unmodified_v3_cyclone,test_mux_locks_when_the_healer_goes_silent[Signals.SIGKILL],0,1,0,,,,
+unmodified_v3_cyclone,test_mux_locks_when_the_healer_goes_silent[Signals.SIGSTOP],0,1,0,,,,
+unmodified_v3_cyclone,test_mux_stays_locked_across_restarts_during_a_stop,0,1,0,,,,
+unmodified_v3_cyclone,test_mux_stop_reaches_the_command_topic,0,1,0,,,,
+unmodified_v3_cyclone,test_no_source_sends_damp,1,0,0,,,,
+unmodified_v3_cyclone,test_nothing_outlives_a_killed_healer,1,0,0,,,,
+unmodified_v3_cyclone,test_observing_healer_has_no_stop_topic_and_does_nothing[every node act=0],0,1,0,,,,
+unmodified_v3_cyclone,test_observing_healer_has_no_stop_topic_and_does_nothing[parameter],0,1,0,,,,
+unmodified_v3_cyclone,test_only_stopmove_counts_as_a_stop,1,0,0,,,,
+unmodified_v3_cyclone,test_publishes_only_faults_and_verdicts,1,0,0,,,,
+unmodified_v3_cyclone,test_repeated_stopmove_on_a_moving_robot_is_failed,0,1,0,,,,
+unmodified_v3_cyclone,test_runtime_parameter_change_is_refused,0,1,0,,,,
+unmodified_v3_cyclone,test_runtime_parameter_change_is_refused_not_ignored,0,1,0,,,,
+unmodified_v3_cyclone,test_second_healer_cannot_talk_over_a_stop,0,1,0,,,,
+unmodified_v3_cyclone,test_stop_that_the_mux_ignores_is_an_error,0,1,0,,,,
+unmodified_v3_cyclone,test_study_binary_interface_is_unchanged,1,0,0,,,,
+unmodified_v3_cyclone,test_unexpected_publisher_is_reported,0,1,0,,,,
+unmodified_v3_cyclone,test_use_sim_time[jumping],0,1,0,,,,
+unmodified_v3_cyclone,test_use_sim_time[none],0,1,0,,,,
+unmodified_v3_cyclone,test_use_sim_time[paused],0,1,0,,,,
+unmodified_v3_cyclone,test_wall_clock_step_back_does_not_mute_the_healer,0,1,0,,,,
+unmodified_v3_cyclone,test_wall_clock_step_back_does_not_mute_the_monitor,0,1,0,,,,
+unmodified_v3_cyclone,test_wall_clock_step_back_then_healer_dies,0,1,0,,,,
+unmodified_v3_cyclone,test_wall_clock_step_back_with_a_mux,0,1,0,,,,
+unmodified_v3_cyclone,test_wall_clock_step_forward,0,1,0,,,,
