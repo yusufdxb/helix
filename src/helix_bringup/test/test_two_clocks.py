@@ -28,8 +28,12 @@ STALL_SEC, STALL_EVERY = 0.3, 3.0
 FREEZE_AT, FREEZE_SEC = 18.0, 4.0
 DEATH = 33.0
 END = 60.0
+CYCLONE = os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp"
 # (time, HELIX's wall clock offset): during a stall, in the freeze, after it.
-STEPS = [(3.1, 30.0), (20.0, -30.0), (24.0, 2.0)]
+# CycloneDDS stops its own housekeeping for as long as a clock is stepped back.
+# Beyond its 10 s lease, peers then lose each other for seconds, with or without
+# HELIX (scripts/cyclonedds_step_repro.py). So it gets a smaller step back here.
+STEPS = [(3.1, 30.0), (20.0, 25.0 if CYCLONE else -30.0), (24.0, 27.0 if CYCLONE else 2.0)]
 SOURCES = {"/utlidar/imu": -100.0, "/utlidar/robot_odom": 100.0}
 
 
@@ -187,8 +191,7 @@ def test_a_dying_source_causes_a_stop_despite_the_stalls(events):
     stops = [e for e in events if e[1] == "STOP_AND_HOLD" and e[0] >= DEATH]
     # 5 s window, 2 s gate, and what the stalls cost. Under FastDDS a stall also
     # delays the metrics themselves; it took 15 s before stalls were handled too.
-    cyclone = os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp"
-    assert stops and stops[0][0] <= DEATH + (12.0 if cyclone else 25.0), stops
+    assert stops and stops[0][0] <= DEATH + (12.0 if CYCLONE else 25.0), stops
     assert stops[0][2] == "rate_hz/utlidar_imu"
 
 

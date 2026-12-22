@@ -75,15 +75,22 @@ while running (for example, let chrony slew), or restart `twist_mux` afterwards.
 
 ## Wall-Clock Steps and CycloneDDS
 
-With CycloneDDS, a step back stalls a node that is waiting until its next
-message arrives. HELIX's Python nodes wake themselves. The C++ anomaly
-detector does not: it wakes on every metric, but its heartbeat can pause if no
-metrics arrive, and the heartbeat monitor may then report it as crashed. That
-fault is logged only. CycloneDDS's own threads were not examined, and other
-nodes, including `twist_mux` and the robot's driver, have the same exposure.
+CycloneDDS, the robot's RMW, waits on the wall clock in two places.
 
-The stall and its fix were confirmed with real clock steps in a virtual machine
-([STOP_CHAIN.md](STOP_CHAIN.md)). No clock was stepped on the robot.
+- **A node that is waiting** sleeps through a step back until its next message.
+  HELIX's Python nodes wake themselves. The C++ anomaly detector does not: it
+  wakes on every metric, but its heartbeat can pause if no metrics arrive.
+- **CycloneDDS's own threads** stop for the size of the step. When the step is
+  longer than the 10 s lease, processes then lose each other. After one 30 s step
+  back, a plain ROS 2 publisher and subscriber without any HELIX code heard nothing
+  of each other for 6 s, about 31 s after the step.
+
+**The second is not fixed and HELIX cannot fix it.** Stop commands can be lost in
+that time, although RECOVER keeps publishing, and a healthy sensor can look dead.
+Do not step the clock back while the stack runs; restart every ROS 2 process if it
+happened. Shown with real clock steps in a virtual machine
+([`results/cyclonedds_step_repro_vm.json`](../results/cyclonedds_step_repro_vm.json));
+no clock was stepped on the robot.
 
 ## No End-to-End Field Deployment
 

@@ -1,0 +1,89 @@
+{
+ "kind": "software test without HELIX code; real clock_settime() step in a virtual machine",
+ "runs": [
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back": true,
+   "stalls": true,
+   "longest_silence_s": 6.03,
+   "from_s": 36.34
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back": true,
+   "stalls": true,
+   "longest_silence_s": 6.02,
+   "from_s": 36.21
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back": false,
+   "stalls": true,
+   "longest_silence_s": 0.32,
+   "from_s": 6.98
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back": false,
+   "stalls": true,
+   "longest_silence_s": 0.32,
+   "from_s": 14.98
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back": true,
+   "stalls": false,
+   "longest_silence_s": 6.02,
+   "from_s": 36.27
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "step_back": true,
+   "stalls": false,
+   "longest_silence_s": 6.01,
+   "from_s": 36.24
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "step_back": true,
+   "stalls": true,
+   "longest_silence_s": 0.32,
+   "from_s": 26.98
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "step_back": true,
+   "stalls": true,
+   "longest_silence_s": 0.32,
+   "from_s": 4.98
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "step_back": false,
+   "stalls": true,
+   "longest_silence_s": 0.32,
+   "from_s": 10.98
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "step_back": false,
+   "stalls": true,
+   "longest_silence_s": 0.33,
+   "from_s": 34.98
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "step_back": true,
+   "stalls": false,
+   "longest_silence_s": 0.02,
+   "from_s": 23.27
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "step_back": true,
+   "stalls": false,
+   "longest_silence_s": 0.02,
+   "from_s": 41.72
+  }
+ ]
+}
