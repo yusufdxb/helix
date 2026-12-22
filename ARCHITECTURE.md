@@ -1,6 +1,6 @@
 # HELIX Architecture
 
-HELIX is a four-tier self-healing layer for ROS 2 robots. It monitors the live
+HELIX is a four-tier fault monitoring layer for ROS 2 robots. It monitors the live
 graph, classifies anomalies into recovery hints, applies a strict safety
 envelope before any actuation, and produces operator-readable explanations.
 
@@ -51,8 +51,8 @@ and `pose_drift_monitor` (rolling displacement rate).
   STOP_AND_HOLD hint with confidence 0.9.
 - **R2.** A RESUME hint fires from a timer once the anomaly stream has been
   quiet for `anomaly_clear_seconds`.
-- **R3.** A LOG_PATTERN fault emits a STOP_AND_HOLD hint.
-- **R4.** A heartbeat-loss CRASH fault emits a STOP_AND_HOLD hint.
+- **R3.** A LOG_PATTERN fault at CRITICAL severity emits a STOP_AND_HOLD hint.
+- **R4.** A CRASH fault emits a LOG_ONLY hint: it is logged, and nothing stops.
 
 The rules live in `helix_diagnosis.rules` as pure functions and are
 unit-testable without ROS 2. `RecoveryHint` messages are published to
@@ -216,9 +216,9 @@ that are themselves monitored.
 ## Hardware Validation Boundary
 
 Eight on-robot trials on a Unitree GO2 with a Jetson Orin NX (2026-04-03 to
-2026-04-23) cover persistent Jetson deployment, hardware-validated detection
-on live LiDAR rate anomalies, ground-truth fault injection at ~1.8 s
-end-to-end, and the Trial 8 (2026-04-23) closed-loop run (30 anomalies, 14 hints, 14
+2026-04-23) cover persistent Jetson deployment, fault reports
+on live LiDAR rate changes of unknown cause, an injected error log detected within
+about 2 s (a covered LiDAR and an unplugged microphone were missed), and the Trial 8 (2026-04-23) closed-loop run (30 anomalies, 14 hints, 14
 audited actions, 3,064 zero-twist commands in a 7m19s bag).
 
 Validation covers the trials above; continuous field deployment, multi-day stability,
