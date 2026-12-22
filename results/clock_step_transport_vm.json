@@ -1,0 +1,343 @@
+{
+ "kind": "software test, no robot; real clock_settime() steps in a virtual machine",
+ "command": "scripts/clock_step_vm.sh results/clock_step_transport_vm.json",
+ "code": "f42310c or its child commit",
+ "load": "2 CPUs shared with 2 busy loops",
+ "step_s": 30,
+ "conditions": [
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "steps": "none",
+   "timers": "helix",
+   "steps_per_run": 0,
+   "runs": [
+    {
+     "publish_pause_s": 0.057,
+     "publisher_cpu_wait_in_it_s": 0.001,
+     "delivery_gap_s": 0.06,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.019,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.113,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.06,
+     "publisher_cpu_wait_in_it_s": 0.006,
+     "delivery_gap_s": 0.062,
+     "publisher_cpu_wait_in_gap_s": 0.007,
+     "observer_cpu_wait_in_gap_s": 0.011,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.125,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.063,
+     "publisher_cpu_wait_in_it_s": 0.009,
+     "delivery_gap_s": 0.086,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.049,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.137,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "steps": "back",
+   "timers": "helix",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 0.056,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.063,
+     "publisher_cpu_wait_in_gap_s": 0.002,
+     "observer_cpu_wait_in_gap_s": 0.018,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.121,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.063,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.062,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.037,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.116,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.06,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.063,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.014,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.118,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "steps": "forward",
+   "timers": "helix",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 0.059,
+     "publisher_cpu_wait_in_it_s": 0.006,
+     "delivery_gap_s": 0.062,
+     "publisher_cpu_wait_in_gap_s": 0.001,
+     "observer_cpu_wait_in_gap_s": 0.035,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.115,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.058,
+     "publisher_cpu_wait_in_it_s": 0.001,
+     "delivery_gap_s": 0.069,
+     "publisher_cpu_wait_in_gap_s": 0.002,
+     "observer_cpu_wait_in_gap_s": 0.026,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.123,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.057,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.065,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.025,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.115,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_fastrtps_cpp",
+   "steps": "back",
+   "timers": "plain",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 0.06,
+     "publisher_cpu_wait_in_it_s": 0.009,
+     "delivery_gap_s": 0.07,
+     "publisher_cpu_wait_in_gap_s": 0.008,
+     "observer_cpu_wait_in_gap_s": 0.018,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.122,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.066,
+     "publisher_cpu_wait_in_it_s": 0.011,
+     "delivery_gap_s": 0.074,
+     "publisher_cpu_wait_in_gap_s": 0.002,
+     "observer_cpu_wait_in_gap_s": 0.066,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.128,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.065,
+     "publisher_cpu_wait_in_it_s": 0.009,
+     "delivery_gap_s": 0.065,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.019,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.131,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "steps": "none",
+   "timers": "helix",
+   "steps_per_run": 0,
+   "runs": [
+    {
+     "publish_pause_s": 0.064,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.063,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.015,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.117,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.064,
+     "publisher_cpu_wait_in_it_s": 0.009,
+     "delivery_gap_s": 0.066,
+     "publisher_cpu_wait_in_gap_s": 0.009,
+     "observer_cpu_wait_in_gap_s": 0.034,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.121,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.066,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.038,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.112,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "steps": "back",
+   "timers": "helix",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 0.06,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.066,
+     "publisher_cpu_wait_in_gap_s": 0.001,
+     "observer_cpu_wait_in_gap_s": 0.022,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.12,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.061,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.066,
+     "publisher_cpu_wait_in_gap_s": 0.001,
+     "observer_cpu_wait_in_gap_s": 0.046,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.121,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.059,
+     "publisher_cpu_wait_in_it_s": 0.006,
+     "delivery_gap_s": 0.064,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.011,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.114,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "steps": "forward",
+   "timers": "helix",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 0.06,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 0.065,
+     "publisher_cpu_wait_in_gap_s": 0.006,
+     "observer_cpu_wait_in_gap_s": 0.028,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.116,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.056,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.023,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.109,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.056,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.056,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.003,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.104,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "steps": "back",
+   "timers": "plain",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 30.044,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 30.043,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 1.119,
+     "delivery_gaps_over_0.12_s": [
+      30.043
+     ],
+     "heartbeat_gap_s": 30.078,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 30.024,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 30.021,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 1.103,
+     "delivery_gaps_over_0.12_s": [
+      30.021
+     ],
+     "heartbeat_gap_s": 30.09,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 30.04,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 30.04,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 1.085,
+     "delivery_gaps_over_0.12_s": [
+      30.04
+     ],
+     "heartbeat_gap_s": 30.057,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  }
+ ]
+}

@@ -62,8 +62,8 @@ To add a model test:
    * `mux.publish(name, Twist2D(linear_x, angular_z))` records a new
      message arrival at the current clock time.
    * `mux.arbitrate()` returns `ArbitrationResult(winner, twist, live_inputs)`.
-     `mux.arbitrate_with_zero_on_idle()` returns `ZERO` instead of `None`
-     when nothing is live (matches the real twist_mux idle behavior).
+     `twist` is `None` when nothing is live: the real twist_mux then
+     publishes nothing.
 
 2. Write the scenario. Example skeleton:
 

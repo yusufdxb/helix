@@ -82,13 +82,11 @@ class DedupSimulator:
     def should_emit(self, rule_id: str, node_name: str, ts: float) -> bool:
         """Return True if this fault should be emitted (not a duplicate).
 
-        Mirrors LogParser._on_log dedup: cache defaults to 0.0, which works
-        in production because time.time() >> 0.  We replicate that by using
-        realistic epoch-scale timestamps in our test scenarios.
+        Mirrors LogParser._on_log dedup, which runs on time.monotonic().
         """
         key = (rule_id, node_name)
-        last = self._cache.get(key, 0.0)
-        if ts - last < self.window:
+        last = self._cache.get(key)
+        if last is not None and ts - last < self.window:
             return False
         self._cache[key] = ts
         return True
@@ -302,8 +300,7 @@ def run_dedup() -> dict:
 
     scenarios: List[dict] = []
 
-    # Use realistic epoch-scale base time (mirrors time.time() in production)
-    T0 = 1_700_000_000.0
+    T0 = 100.0
 
     # Scenario 1: 10 messages within dedup window (t=T0 .. T0+4.5)
     emitted_in_window = 0

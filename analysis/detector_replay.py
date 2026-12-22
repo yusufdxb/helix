@@ -140,9 +140,8 @@ class ShippedShim:
         self.emitted: List[dict] = []
         # The shipped source calls ``time.monotonic()``; give it a module-like
         # object whose monotonic() is our replay clock.
-        # Both monotonic() and time() resolve to the replay clock: the shipped
-        # code uses monotonic for the duration gate and wall time for the
-        # cooldown gate, and a replay needs both to be deterministic.
+        # time() resolves to it too, so that nothing in a replay depends on
+        # the machine's wall clock.
         self._time_stub = type(
             "_T",
             (),

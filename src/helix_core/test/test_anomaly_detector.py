@@ -89,28 +89,29 @@ def test_anomaly_detection(detector_node):
     # FaultEvent subscriber must see the detector's publisher. Otherwise the
     # first samples / first FaultEvent race discovery and the assertion flakes.
     assert _spin_until(
-        executor, lambda: pub.get_subscription_count() >= 1, timeout_sec=2.0
-    ), "AnomalyDetector never discovered the metric publisher"
+        executor,
+        lambda: (pub.get_subscription_count() >= 1
+                 and detector_node._fault_pub.get_subscription_count() >= 1),
+        timeout_sec=20.0,
+    ), "AnomalyDetector never connected to the test nodes"
 
-    # Publish 25 normal samples with slight noise so std > 1e-6.
+    # 25 normal samples with slight noise so std > 1e-6, then 3 spikes.
     # N=25 ensures the asymptotic Z-score for the 3rd consecutive spike
-    # (sqrt(N/2) ≈ 3.54) stays above the default threshold of 3.0.
-    for i in range(25):
-        pub.publish(_make_metric_msg("test_metric_noisy", 10.0 + (i % 3) * 0.1))
-        executor.spin_once(timeout_sec=0.05)
-        time.sleep(0.05)
+    # (sqrt(N/2) = 3.54) stays above the default threshold of 3.0.
+    #
+    # spin_once() runs one callback, and the detector's heartbeat needs some of
+    # them too. So wait until each sample was processed: with a fixed number of
+    # spins, one more heartbeat than usual left the last spike unprocessed.
+    metric = "test_metric_noisy"
+    values = [10.0 + (i % 3) * 0.1 for i in range(25)] + [100.0] * 3
+    for count, value in enumerate(values, 1):
+        assert received_faults == [], f"fault before spike 3, at sample {count}"
+        pub.publish(_make_metric_msg(metric, value))
+        assert _spin_until(
+            executor, lambda: len(detector_node._windows.get(metric, ())) >= count,
+            timeout_sec=20.0), f"sample {count} was not processed"
 
-    # Publish 3 spike samples — Z-score is computed against the baseline window
-    # (before appending), so each spike tests against the stable historical mean.
-    for _ in range(3):
-        pub.publish(_make_metric_msg("test_metric_noisy", 100.0))
-        executor.spin_once(timeout_sec=0.05)
-        time.sleep(0.05)
-
-    # Spin more to let the fault propagate
-    for _ in range(20):
-        executor.spin_once(timeout_sec=0.05)
-        time.sleep(0.02)
+    _spin_until(executor, lambda: received_faults, timeout_sec=20.0)
 
     executor.remove_node(detector_node)
     executor.remove_node(sub_node)

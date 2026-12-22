@@ -153,10 +153,12 @@ class Go2SimBridge(Node):
         self._odom_count += 1
         now = _stamp_seconds(msg.header)
         if now <= 0.0:
-            now = self.get_clock().now().nanoseconds * 1e-9
+            now = self.get_clock().now().nanoseconds * 1e-9  # wall-ok: stands in for a stamp
 
         position = msg.pose.pose.position
         yaw = _yaw_from_quaternion(msg.pose.pose.orientation)
+        if self._history and now < self._history[-1][0]:
+            self._history.clear()  # the simulation restarted or its bag looped
         self._history.append((now, position.x, position.y, position.z, yaw))
         # Keep one sample older than the window so the finite difference always
         # spans the full window once enough history exists.

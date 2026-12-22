@@ -128,10 +128,29 @@ the test suite alone.
 
 By design, only `helix_recovery` writes to `/helix/cmd_vel`. The intended
 downstream is `twist_mux` arbitrating HELIX against teleop and the autonomy
-stack, so a node crash here results in `twist_mux` timing the input out and
-emitting zero rather than an indeterminate command. The fail-safe behaviour
-is asserted in `test_twist_mux_model.py`; hardware verification against the
-real `twist_mux` under total input dropout is still owed.
+stack. If this node crashes, `twist_mux` drops its input after 0.5 s and passes
+on the next live input, so nav drives again. If every input is silent,
+`twist_mux` is silent too: it only publishes when an input message arrives and
+never sends zero by itself. Stopping then depends on the command timeout of the
+robot's driver, which has not been verified on hardware.
+
+RECOVER checks its own effect. With `mux_output_topic` set (the closed-loop
+launch file does this when it starts `twist_mux`), it raises an error-level
+`NETWORK` fault if no zero comes out of the mux within
+`mux_output_timeout_seconds` (0.5) of a hold, and every 5 s while that lasts.
+An operator override through `/teleop/cmd_vel` raises it too, because the stop
+is not in effect. The fault neither starts nor extends a hold.
+
+The check runs in the executor, not on the thread that publishes the stop. The
+executor also watches that thread. If it has not worked for 0.5 s, because
+publishing raises or blocks, RECOVER raises an error-level fault
+(`stop_not_published`) and stops its heartbeat until the thread works again, so
+the heartbeat monitor reports it as crashed.
+
+This covers publishing the stop, not enforcing it. If RECOVER dies, nothing else
+stops the robot. [docs/STOP_CHAIN.md](docs/STOP_CHAIN.md) lists every link from
+RECOVER to the robot with what was tested. That a stop halts a real GO2 is
+unverified.
 
 ### RESUME is exempt from cooldown
 
@@ -139,6 +158,29 @@ real `twist_mux` under total input dropout is still owed.
 `RESUME`, and a RESUME never writes a cooldown bucket. The cooldown exists
 only to damp STOP_AND_HOLD flapping; a state-clearing release must not be
 suppressible by the stop it is clearing. Regression tests cover this.
+
+### Durations never use the wall clock
+
+A robot's wall clock steps: NTP corrects it, or a board without an RTC battery
+boots in the past. Cooldowns, timeouts, clear windows and timers therefore run
+on the monotonic clock (`helix_core/timebase.py`). Message timestamps keep
+their existing wall or ROS time. `tests/test_clock_usage.py` enforces this.
+
+A steady timer is not enough on its own. CycloneDDS, the robot's RMW, waits
+with an absolute wall-clock deadline, so a step back leaves an idle executor
+asleep until a message arrives, for up to the size of the step. HELIX's Python
+timers are therefore paced by a thread that wakes the executor.
+
+RECOVER's zero `Twist` does not use the executor at all: a thread publishes it
+at 20 Hz while a stop is held. It also ignores `use_sim_time`, so a paused or
+missing `/clock` cannot interrupt a stop.
+
+Under `use_sim_time`, DIAGNOSE's clear window and the periodic timers follow
+`/clock`, and a looping bag's backward jump counts as zero elapsed time. SENSE's
+gates and windows and RECOVER's cooldown stay on real time. So a bag must be
+replayed at normal speed to reproduce live behaviour: replayed several times
+faster, faults arrive less often than the clear window expects, and DIAGNOSE
+alternates between STOP and RESUME during a live fault.
 
 ## Hardware Validation Boundary
 

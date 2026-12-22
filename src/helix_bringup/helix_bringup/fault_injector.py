@@ -78,8 +78,8 @@ class FaultInjector(Node):
         msg.data = "fake_nav_node"
 
         interval = 1.0 / HEARTBEAT_RATE_HZ
-        deadline = time.time() + HEARTBEAT_DURATION_SEC
-        while time.time() < deadline:
+        deadline = time.monotonic() + HEARTBEAT_DURATION_SEC
+        while time.monotonic() < deadline:
             self._hb_pub.publish(msg)
             time.sleep(interval)
 

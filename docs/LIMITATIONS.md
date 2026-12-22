@@ -28,6 +28,41 @@ As of Trial 8 (2026-04-23), `helix_diagnosis` produces `RecoveryHint` messages a
 
 Scope of the Trial 8 result: the Trial 8 (2026-04-23) GO2 graph had 0 downstream subscribers on `/helix/cmd_vel`, so STOP_AND_HOLD published zero-twist into a void and did not physically command the robot. The current source includes a `twist_mux` fallback, a canonical closed-loop launch path, and an offline bag validator that requires both muxed zero commands and odometry-confirmed stopping. Those paths have unit-level validation only. A new physical run must still prove the installed graph, the command handoff, and the robot's response before HELIX can be described as a physical safety intervention.
 
+## Nothing Stops the Robot if RECOVER Dies
+
+If RECOVER is killed or freezes during a stop, `twist_mux` passes nav's commands
+on again after 0.5 s. The heartbeat monitor reports the crash, but no component
+acts on it. HELIX also has no control over what the robot's driver does when
+`/cmd_vel` goes silent. See [STOP_CHAIN.md](STOP_CHAIN.md).
+
+## Wall-Clock Steps in twist_mux
+
+`twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,
+which is the wall clock on a robot. After a step back, an input that had
+already timed out counts as live again. In software tests with emulated clock
+steps (not repeated with real ones), an idle
+`/teleop/cmd_vel` (priority 200) then masked both HELIX's stop and nav, and
+`/cmd_vel` was completely silent. This lasts for the size of the step minus the
+time the joystick had been idle, plus the 0.5 s timeout.
+
+HELIX cannot prevent this. RECOVER detects it and raises an error-level fault
+(`mux_output_topic`, see [ARCHITECTURE.md](../ARCHITECTURE.md)), but whether
+the robot stops then depends on the command timeout of its driver, which has
+not been verified. Set the clock before starting the stack and do not step it
+while running (for example, let chrony slew), or restart `twist_mux` afterwards.
+
+## Wall-Clock Steps and CycloneDDS
+
+With CycloneDDS, a step back stalls a node that is waiting until its next
+message arrives. HELIX's Python nodes wake themselves. The C++ anomaly
+detector does not: it wakes on every metric, but its heartbeat can pause if no
+metrics arrive, and the heartbeat monitor may then report it as crashed. That
+fault is logged only. CycloneDDS's own threads were not examined, and other
+nodes, including `twist_mux` and the robot's driver, have the same exposure.
+
+The stall and its fix were confirmed with real clock steps in a virtual machine
+([STOP_CHAIN.md](STOP_CHAIN.md)). No clock was stepped on the robot.
+
 ## No End-to-End Field Deployment
 
 The system has not been tested under real operational conditions. There is no evidence of sustained operation, no measurement of false alarm rates over extended periods, and no evaluation under the environmental disturbances (terrain variation, payload changes, weather, network instability) that characterize field robotics.

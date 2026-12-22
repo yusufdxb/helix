@@ -50,7 +50,9 @@ jobs:
             ros-humble-rclcpp-lifecycle \
             ros-humble-rclcpp-components \
             ros-humble-ament-cmake-gtest \
-            ros-humble-twist-mux
+            ros-humble-twist-mux \
+            ros-humble-rmw-fastrtps-cpp \
+            ros-humble-rmw-cyclonedds-cpp
           # pytest<8: ros-humble-launch-testing registers a pytest11 plugin with
           # the legacy pytest_pycollect_makemodule(path, parent) signature,
           # removed from the hookspec in pytest 9.
@@ -78,9 +80,9 @@ jobs:
             python3 -m pytest "src/$pkg/test/" -v --timeout=30
             echo "::endgroup::"
           done
-          # helix_bringup's twist_mux integration test starts a real
-          # twist_mux subprocess and waits for DDS discovery; give it
-          # a longer timeout than the pure-function tests need.
+          # helix_bringup's integration tests start real processes and wait
+          # for DDS discovery, so they need a longer timeout. The clock-step
+          # tests run under FastDDS and under CycloneDDS, the robot's RMW.
           echo "::group::pytest helix_bringup"
           python3 -m pytest src/helix_bringup/test/ -v --timeout=60
           echo "::endgroup::"

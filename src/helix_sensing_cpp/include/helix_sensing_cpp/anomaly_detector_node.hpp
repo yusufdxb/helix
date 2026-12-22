@@ -65,7 +65,7 @@ private:
   {
     RollingStats stats;
     int consecutive = 0;
-    double last_emit_time = 0.0;  // seconds since epoch, 0.0 == never
+    double last_emit_time = 0.0;  // monotonic seconds, 0.0 == never
     double anomaly_start_time = 0.0;  // monotonic seconds, 0.0 == not active
     explicit MetricState(std::size_t win)
     : stats(win) {}
@@ -87,11 +87,13 @@ private:
   void emit_stale_fault(const std::string & metric_name, int consecutive);
 
   // Wall-clock in seconds since epoch. RCL_SYSTEM_TIME matches
-  // Python time.time() for the FaultEvent.timestamp field.
+  // Python time.time() for the FaultEvent.timestamp field. Never use it to
+  // measure a duration.
   double system_time_now();
 
-  // Steady (monotonic) clock in seconds, used for duration gating so
-  // that system-clock adjustments don't affect anomaly timing.
+  // Steady (monotonic) clock in seconds, used for the duration gate and the
+  // emit cooldown so that system-clock steps can neither mute a metric nor
+  // release a cooldown early.
   double steady_time_now();
 
   // Parameters (latched at configure).

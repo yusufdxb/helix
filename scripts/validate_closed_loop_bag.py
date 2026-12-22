@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Validate a HELIX physical-closure bag against explicit pass/fail gates."""
+"""Validate a HELIX physical-closure bag against explicit pass/fail gates.
+
+Events are timed by the bag's receive timestamps, which are wall time. If the
+recorder's wall clock was stepped during the run, delays across the step are
+wrong and messages may be reordered, and the bag does not show it. Keep the
+clock from being stepped during a recorded run.
+"""
 
 from __future__ import annotations
 

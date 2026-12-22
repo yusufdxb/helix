@@ -239,20 +239,19 @@ void AnomalyDetectorNode::process_sample(const std::string & metric_name, double
           metric_name.c_str(), min_anomaly_duration_s_, elapsed);
         return;
       }
-      const double now = system_time_now();
       const bool cooldown_expired =
         emit_cooldown_s_ <= 0.0 ||
         state.last_emit_time == 0.0 ||
-        (now - state.last_emit_time) >= emit_cooldown_s_;
+        (mono_now - state.last_emit_time) >= emit_cooldown_s_;
       if (cooldown_expired) {
-        state.last_emit_time = now;
+        state.last_emit_time = mono_now;
         emit_stale_fault(metric_name, consecutive);
       } else {
         RCLCPP_DEBUG(
           get_logger(),
           "Metric '%s' stale ANOMALY suppressed by emit_cooldown_s=%.3f "
           "(since last: %.3fs)",
-          metric_name.c_str(), emit_cooldown_s_, now - state.last_emit_time);
+          metric_name.c_str(), emit_cooldown_s_, mono_now - state.last_emit_time);
       }
     }
     return;
@@ -293,14 +292,13 @@ void AnomalyDetectorNode::process_sample(const std::string & metric_name, double
         } else {
           // Cooldown gate: emit_cooldown_s_ <= 0 means legacy flood (emit
           // every sample). Otherwise only emit when now - last_emit >= cooldown.
-          const double now = system_time_now();
           const bool cooldown_expired =
             emit_cooldown_s_ <= 0.0 ||
             state.last_emit_time == 0.0 ||
-            (now - state.last_emit_time) >= emit_cooldown_s_;
+            (mono_now - state.last_emit_time) >= emit_cooldown_s_;
 
           if (cooldown_expired) {
-            state.last_emit_time = now;
+            state.last_emit_time = mono_now;
             emit_anomaly_fault(
               metric_name, value, r.mean, r.std, r.zscore, consecutive, state);
           } else {
@@ -308,7 +306,7 @@ void AnomalyDetectorNode::process_sample(const std::string & metric_name, double
               get_logger(),
               "Metric '%s' ANOMALY suppressed by emit_cooldown_s=%.3f "
               "(since last: %.3fs)",
-              metric_name.c_str(), emit_cooldown_s_, now - state.last_emit_time);
+              metric_name.c_str(), emit_cooldown_s_, mono_now - state.last_emit_time);
           }
         }
       }
@@ -410,7 +408,7 @@ void AnomalyDetectorNode::emit_stale_fault(
 
 double AnomalyDetectorNode::system_time_now()
 {
-  const rclcpp::Time t = system_clock_.now();
+  const rclcpp::Time t = system_clock_.now();  // wall-ok: message timestamp
   return static_cast<double>(t.nanoseconds()) / 1e9;
 }
 

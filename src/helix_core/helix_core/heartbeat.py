@@ -22,6 +22,8 @@ The emitter is deliberately dumb: a name on a topic at a fixed rate. It says
 """
 from std_msgs.msg import String
 
+from helix_core.timebase import SteadyTimer
+
 # 10 Hz against the monitor's 0.3 s timeout and 3-miss threshold leaves room
 # for roughly two dropped beats before a node is called crashed.
 DEFAULT_PERIOD_SEC: float = 0.1
@@ -41,11 +43,12 @@ class Heartbeat:
 
     def start(self) -> None:
         if self._timer is None:
-            self._timer = self._node.create_timer(self._period_sec, self._beat)
+            self._timer = SteadyTimer(
+                self._node, self._period_sec, self._beat)
 
     def stop(self) -> None:
         if self._timer is not None:
-            self._node.destroy_timer(self._timer)
+            self._timer.cancel()
             self._timer = None
 
     def _beat(self) -> None:

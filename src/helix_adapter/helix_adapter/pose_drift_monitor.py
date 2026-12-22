@@ -17,6 +17,7 @@ import time
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import create_elapsed_timer, stop_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray
 
@@ -59,15 +60,14 @@ class PoseDriftMonitor(LifecycleNode):
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.start()
         period = float(self.get_parameter("publish_period_sec").value)
-        self._timer = self.create_timer(period, self._publish)
+        self._timer = create_elapsed_timer(self, period, self._publish)
         self.get_logger().info("PoseDriftMonitor activated.")
         return TransitionCallbackReturn.SUCCESS
 
     def on_deactivate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.stop()
         if self._timer is not None:
-            self._timer.cancel()
-            self.destroy_timer(self._timer)
+            stop_timer(self, self._timer)
             self._timer = None
         self.get_logger().info("PoseDriftMonitor deactivated.")
         return TransitionCallbackReturn.SUCCESS

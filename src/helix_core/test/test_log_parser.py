@@ -83,8 +83,11 @@ def test_log_pattern_detection(parser_node):
     # Without this wait the single publish below races discovery and the test
     # flakes when run alongside other tests / launches.
     assert _spin_until(
-        executor, lambda: pub.get_subscription_count() >= 1, timeout_sec=2.0
-    ), "LogParser never discovered the /rosout publisher"
+        executor,
+        lambda: (pub.get_subscription_count() >= 1
+                 and parser_node._fault_pub.get_subscription_count() >= 1),
+        timeout_sec=20.0,
+    ), "LogParser never connected to the test nodes"
 
     log_msg = Log()
     log_msg.level = 40  # ERROR
@@ -98,7 +101,7 @@ def test_log_pattern_detection(parser_node):
     # log_parser dedups identical (rule_id, node_name) within dedup_window_sec
     # so re-emitting only inflates the count if discovery was slow; the dedup
     # guarantees at most one FaultEvent for the matching window.
-    deadline = time.monotonic() + 2.0
+    deadline = time.monotonic() + 20.0
     while time.monotonic() < deadline:
         pub.publish(log_msg)
         for _ in range(5):

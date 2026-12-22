@@ -18,11 +18,20 @@ from helix_core.liveliness_beacon import (
 )
 from rclpy.qos import LivelinessPolicy
 
+from helix_core import liveliness_beacon
+
 
 class FakeTimer:
-    def __init__(self, period, callback):
+    """Stands in for SteadyTimer; registers itself with the fake node."""
+
+    def __init__(self, node, period, callback):
+        self.node = node
         self.period = period
         self.callback = callback
+        node.timers.append(self)
+
+    def cancel(self):
+        self.node.destroyed.append(self)
 
 
 class FakePublisher:
@@ -57,17 +66,10 @@ class FakeNode:
         self.publisher = FakePublisher()
         return self.publisher
 
-    def create_timer(self, period, callback):
-        timer = FakeTimer(period, callback)
-        self.timers.append(timer)
-        return timer
-
-    def destroy_timer(self, timer):
-        self.destroyed.append(timer)
-
 
 @pytest.fixture
-def node():
+def node(monkeypatch):
+    monkeypatch.setattr(liveliness_beacon, "SteadyTimer", FakeTimer)
     return FakeNode()
 
 

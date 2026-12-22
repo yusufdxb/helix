@@ -36,7 +36,7 @@ class LogParser(LifecycleNode):
         self.declare_parameter("dedup_window_sec", DEFAULT_DEDUP_WINDOW_SEC)
 
         self._rules: List[Dict[str, Any]] = []
-        # (rule_id, node_name) -> last_emitted_timestamp
+        # (rule_id, node_name) -> monotonic time of the last emitted FaultEvent
         self._dedup_cache: Dict[Tuple[str, str], float] = {}
         self._dedup_lock: threading.Lock = threading.Lock()
 
@@ -141,9 +141,12 @@ class LogParser(LifecycleNode):
             # Deduplication check
             with self._dedup_lock:
                 key = (rule_id, node_name)
-                now = time.time()
-                last_emitted = self._dedup_cache.get(key, 0.0)
-                if now - last_emitted < self._dedup_window:
+                now = time.monotonic()
+                last_emitted = self._dedup_cache.get(key)
+                if (
+                    last_emitted is not None
+                    and now - last_emitted < self._dedup_window
+                ):
                     self.get_logger().debug(
                         f"Suppressing duplicate fault for rule '{rule_id}' "
                         f"from '{node_name}' (within dedup window)"

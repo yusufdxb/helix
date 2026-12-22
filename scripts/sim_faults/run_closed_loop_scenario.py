@@ -89,7 +89,7 @@ def main() -> int:
     parser.add_argument("--duration", type=float, default=80.0)
     parser.add_argument("--schedule", default="20:10,20:0,30:10")
     parser.add_argument("--nav-speed", type=float, default=0.20)
-    parser.add_argument("--artifact-dir", default=f"results/sim_run_{int(time.time())}")
+    parser.add_argument("--artifact-dir", default=f"results/sim_run_{int(time.time())}")  # wall-ok: name
     parser.add_argument(
         "--storage", default=default_storage(), choices=["mcap", "sqlite3"],
         help="Bag storage plugin. mcap embeds the message definitions in the "

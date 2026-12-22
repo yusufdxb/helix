@@ -111,6 +111,27 @@ if(BUILD_TESTING)
   set_tests_properties(test_anomaly_detector_node PROPERTIES
     ENVIRONMENT "ROS_DOMAIN_ID=86"
   )
+
+  # Wall-clock steps. The test binary interposes clock_gettime(), so it is
+  # kept separate from the other suites.
+  ament_add_gtest(test_clock_steps test/test_clock_steps.cpp)
+  target_include_directories(test_clock_steps PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+  )
+  target_link_libraries(test_clock_steps anomaly_detector_component)
+  ament_target_dependencies(test_clock_steps
+    rclcpp
+    rclcpp_lifecycle
+    rclcpp_components
+    std_msgs
+    diagnostic_msgs
+    lifecycle_msgs
+    helix_msgs
+  )
+  # Own DDS domain, see the note on test_heartbeat above.
+  set_tests_properties(test_clock_steps PROPERTIES
+    ENVIRONMENT "ROS_DOMAIN_ID=89"
+  )
 endif()
 
 ament_package()
