@@ -1,5 +1,5 @@
 // Stand-ins for the processes around the gate, for tests and the fault matrix. No robot, no driver code.
-//   gate_standin nav TOPIC VX LOG     20 Hz Twist. SIGUSR1: zero, SIGUSR2: VX. Starts at zero, or moving if VX_NOW=1
+//   gate_standin nav TOPIC VX LOG     20 Hz Twist. SIGUSR1: zero, SIGUSR2: VX, SIGHUP: silent. Starts at zero, or moving if VX_NOW=1
 //   gate_standin sup TOPIC LOG [stop] /helix/stop as helix_healer sends it. SIGUSR1: stop, SIGUSR2: no stop,
 //                                     SIGHUP: alive but inactive, sends nothing
 //   gate_standin recover TOPIC LOG    zeros at 20 Hz while stopped (HELIX on main). Same signals; forgets on restart
@@ -7,9 +7,11 @@
 //   gate_standin relay twist|bool IN OUT  passes messages on. SIGUSR1: keeps them back, SIGUSR2: delivers all of
 //                                     them at once and goes on, SIGHUP: loses them
 //   gate_standin listen TOPIC         one more subscriber, such as a recorder
-//   gate_standin driver TOPIC LOG     logs what a driver receives, and the gate's state
+//   gate_standin driver TOPIC LOG [STATE]  STATE: the gate's state topic. If TOPIC ends in "request", the driver is a Unitree
+//                                     robot and every api id other than Move and StopMove is logged as X. It what a driver receives, and the gate's state.
 // Every Twist carries its send time (CLOCK_BOOTTIME, s) in linear.z and its process id in angular.x, so the
 // receiver can tell the age and origin of the command it acts on. Zeros of the gate carry neither.
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <vector>
@@ -65,6 +67,7 @@ int main(int argc, char** argv) {
     const double vx = std::stod(arg(3));
     g_sig = std::getenv("VX_NOW") ? 2 : 1;
     for (helix_gate::Pace pace(20); rclcpp::ok(); pace.wait()) {
+      if (g_sig == 3) continue;
       const auto t = stamp(g_sig == 2 ? vx : 0);
       p->publish(t);
       if (log) std::fprintf(log, "%.6f %g\n", t.linear.z, t.linear.x);
@@ -111,8 +114,14 @@ int main(int argc, char** argv) {
   } else if (role == "driver") {
     FILE* log = open_log(arg(3));
     if (!log) return 2;
-    auto s = n->create_subscription<Twist>(arg(2), 10, [](Twist::ConstSharedPtr) {});
-    auto g = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(10).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
+    const bool robot = arg(2).ends_with("request");
+    auto s = robot ? nullptr : n->create_subscription<Twist>(arg(2), 10, [](Twist::ConstSharedPtr) {});
+#ifdef HELIX_GATE_UNITREE
+    auto q = robot ? n->create_subscription<unitree_api::msg::Request>(arg(2), 10, [](unitree_api::msg::Request::ConstSharedPtr) {}) : nullptr;
+#else
+    if (robot) return 2;
+#endif
+    auto g = n->create_subscription<helix_msgs::msg::GateState>(arg(4).empty() ? helix_gate::own(arg(2), "state") : arg(4), rclcpp::QoS(10).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
     rclcpp::MessageInfo info;
     std::string shown;
     double last = sec();
@@ -120,7 +129,17 @@ int main(int argc, char** argv) {
       const double now = sec();
       if (now - last > 0.05) std::fprintf(log, "P %.6f %.3f\n", now, now - last);  // this process did not run
       last = now;
-      for (Twist t; s->take(t, info);) std::fprintf(log, "M %.6f %g %.6f %.0f\n", sec(), t.linear.x, t.linear.z, t.angular.x);
+#ifdef HELIX_GATE_UNITREE
+      // No room for navigation's stamp here: the age is counted from the gate, which puts its own time into the id.
+      for (unitree_api::msg::Request r; q && q->take(r, info);) {
+        const auto id = r.header.identity.api_id;
+        double vx = 0;
+        if (id == 1008 && std::sscanf(r.parameter.c_str(), "{\"x\":%lf", &vx) != 1) vx = NAN;
+        if (id == 1008 || id == 1003) std::fprintf(log, "M %.6f %g %.6f 0\n", sec(), vx, static_cast<double>(r.header.identity.id) / 1e9);
+        else std::fprintf(log, "X %.6f %ld\n", sec(), static_cast<long>(id));
+      }
+#endif
+      for (Twist t; s && s->take(t, info);) std::fprintf(log, "M %.6f %g %.6f %.0f\n", sec(), t.linear.x, t.linear.z, t.angular.x);
       for (helix_msgs::msg::GateState m; g->take(m, info);) {
         const auto text = std::string(m.latched ? "latched" : "open") + "|" + m.causes + "|" + m.blocking + "|" + m.token;
         if (text != shown) std::fprintf(log, "G %.6f %s\n", sec(), text.c_str());

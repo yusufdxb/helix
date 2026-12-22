@@ -31,7 +31,7 @@ struct World {
       const Ns t = now / (10 * kMs);
       g.tick(now);
       if (sup && t % 10 == 0) g.supervisor(now, sup_id, stop);
-      if (watch && t % 5 == 0) g.watch(now, now, fired);
+      if (watch && t % 5 == 0) g.watch(now, 7, now, fired);
       if (t % 20 == 0) g.driver(now, driver);
       if (nav && t % 5 == 0) passed += g.command(now, nav_id, true, !motion) && motion;
     }
@@ -39,7 +39,7 @@ struct World {
   std::string release() { return g.release(now, g.token()); }
   void arm() {
     motion = false;
-    run(1000);
+    run(1300);
     ASSERT_EQ(release(), "");
     motion = true;
     run(1000);
@@ -109,16 +109,26 @@ TEST(Gate, TwoSupervisorsCanNeverBeReleased) {
   EXPECT_NE(w.release().find("not steady"), std::string::npos);
 }
 
-TEST(Gate, SilentNavigationClosesWithoutLatchingAndANewStreamOpens) {
+TEST(Gate, SilenceInMotionLatchesAndSilenceAfterZeroOnlyCloses) {
   World w;
   w.arm();
+  w.nav = false;
+  w.run(290);
+  EXPECT_FALSE(w.g.latched());
+  w.run(40);
+  w.nav = true, w.nav_id = 11;
+  w.expect_shut(kCommandsLost);
+
+  w.arm();
+  w.motion = false;
+  w.run(100);
   const auto stops = w.g.stops();
   w.nav = false;
-  w.run(320);
+  w.run(1000);
   EXPECT_FALSE(w.g.passing());
   EXPECT_FALSE(w.g.latched());
   EXPECT_EQ(w.g.stops(), stops + 1);
-  w.nav = true, w.nav_id = 11;
+  w.nav = w.motion = true, w.nav_id = 12;
   w.passed = 0;
   w.run(90);
   EXPECT_EQ(w.passed, 0);
@@ -129,8 +139,11 @@ TEST(Gate, SilentNavigationClosesWithoutLatchingAndANewStreamOpens) {
 TEST(Gate, ABacklogDeliveredAtOnceDoesNotOpen) {
   World w;
   w.arm();
+  w.motion = false;
+  w.run(100);
   w.nav = false;
   w.run(1000);
+  ASSERT_FALSE(w.g.latched());
   for (int i = 0; i < 100; ++i) EXPECT_FALSE(w.g.command(w.now, 10, true, false));
 }
 
@@ -158,11 +171,25 @@ TEST(Gate, FreezeWithFullQueuesAndDeadSourcesCannotBeReleased) {
   EXPECT_NE(w.release().find("supervisor_lost"), std::string::npos);
 }
 
-TEST(Recent, AgeSinceSending) {
-  EXPECT_TRUE(recent(0, 300 * kMs));
-  EXPECT_TRUE(recent(300 * kMs, 300 * kMs));
-  EXPECT_FALSE(recent(301 * kMs, 300 * kMs));
-  EXPECT_FALSE(recent(-30'000 * kMs, 300 * kMs));
+// A timeout runs from the arrival, so a delay shorter than the timeout adds to it. That is the bound: never twice as long.
+TEST(Gate, ADelayedHeartbeatExtendsTheTimeoutByItsDelayAtMost) {
+  World w;
+  w.arm();
+  w.sup = false;
+  const Ns died = w.now;
+  w.run(450);
+  w.g.supervisor(w.now, 1, false);  // sent before the supervisor died
+  while (!w.g.latched()) w.run(10);
+  EXPECT_LE(w.now - died, 2 * w.cfg.supervisor_timeout);
+  EXPECT_GT(w.now - died, w.cfg.supervisor_timeout);
+}
+
+TEST(Gate, AWatcherOfAnotherGateDoesNotCount) {
+  World w;
+  w.arm();
+  w.watch = false;
+  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, 8, w.now, false), w.g.watch(w.now, 0, w.now, false);
+  w.expect_shut(kWatchLost);
 }
 
 TEST(Gate, TwoCommandSourcesLatch) {
@@ -206,7 +233,7 @@ TEST(Gate, OldWatcherHeartbeatsDoNotCount) {
   w.arm();
   w.watch = false;
   const Ns sent = w.now;
-  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, sent, false);
+  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, 7, sent, false);
   w.expect_shut(kWatchLost);
 }
 
@@ -214,18 +241,18 @@ TEST(Release, RefusedWhileSomethingCommandsMotion) {
   World w;
   w.arm();
   w.g.operator_stop(w.now);
-  w.run(1000);
+  w.run(1300);
   EXPECT_NE(w.release().find("commands motion"), std::string::npos);
   EXPECT_TRUE(w.g.latched());
   w.motion = false;
-  w.run(600);
+  w.run(1100);
   EXPECT_EQ(w.release(), "");
 }
 
 TEST(Release, TokenWorksOnceAndNotAfterANewCause) {
   World w;
   w.motion = false;
-  w.run(1000);
+  w.run(1300);
   const auto t = w.g.token();
   EXPECT_NE(w.g.release(w.now, ""), "");
   ASSERT_EQ(w.g.release(w.now, t), "");
@@ -234,7 +261,7 @@ TEST(Release, TokenWorksOnceAndNotAfterANewCause) {
   EXPECT_NE(w.g.release(w.now, t).find("stale token"), std::string::npos);  // replayed
   const auto seen = w.g.token();
   w.g.operator_stop(w.now);  // a second stop the operator has not seen
-  w.run(1000);
+  w.run(1300);
   EXPECT_NE(w.g.release(w.now, seen).find("stale token"), std::string::npos);
   EXPECT_EQ(w.release(), "");
 }
@@ -253,9 +280,9 @@ TEST(Release, RefusedUntilEverythingIsSteady) {
   w.run(2000);
   EXPECT_NE(w.release().find("supervisor_stop"), std::string::npos);
   w.stop = false;
-  w.run(300);
+  w.run(900);
   EXPECT_NE(w.release().find("not steady"), std::string::npos);
-  w.run(700);
+  w.run(300);
   EXPECT_EQ(w.release(), "");
 }
 
@@ -295,52 +322,80 @@ TEST(Gate, BadLimitsAreRefused) {
 
 TEST(Gate, SettleShorterThanAHeartbeatTimeoutIsRefused) {
   Config c;
-  c.settle = c.supervisor_timeout - kMs;
+  c.settle = c.supervisor_timeout + 99 * kMs;
   EXPECT_THROW(c.validate(), std::invalid_argument);
 }
 
-TEST(Watch, FiresOncePerLossAndUntilTheGateIsBackAndLatched) {
+struct Watched {
   Ns now = 0;
-  Watch w(now);
-  const auto run = [&](int ms, bool gate, bool latched) {
+  Watch w{0};
+  void run(int ms, uint64_t epoch, bool latched) {
     for (const Ns end = now + ms * kMs; now < end;) {
       now += 10 * kMs;
-      if (gate && now % (50 * kMs) == 0) w.gate(now, now, latched);
+      if (epoch && now % (50 * kMs) == 0) w.gate(now, epoch, now, latched);
       w.tick(now);
     }
-  };
-  run(2000, false, false);
-  EXPECT_FALSE(w.fired());  // a gate that was never there let nothing through
-  run(1000, true, false);
-  EXPECT_FALSE(w.fired());
-  run(290, false, false);
-  EXPECT_FALSE(w.fired());
-  run(60, false, false);
-  EXPECT_TRUE(w.fired());
-  run(5000, false, false);
-  EXPECT_EQ(w.stops(), 1u);
-  run(200, true, false);
-  EXPECT_TRUE(w.fired());  // back, but not latched yet: the gate must be told
-  run(100, true, true);
-  EXPECT_FALSE(w.fired());
+  }
+};
+
+TEST(Watch, FiresOncePerLossAndUntilTheGateIsBackAndLatched) {
+  Watched x;
+  x.run(1000, 1, false);
+  EXPECT_FALSE(x.w.fired());
+  x.run(290, 0, false);
+  EXPECT_FALSE(x.w.fired());
+  x.run(60, 0, false);
+  EXPECT_TRUE(x.w.fired());
+  x.run(5000, 0, false);
+  EXPECT_EQ(x.w.stops(), 1u);
+  x.run(200, 1, false);
+  EXPECT_TRUE(x.w.fired());  // back, but not latched yet: the gate must be told
+  x.run(100, 1, true);
+  EXPECT_FALSE(x.w.fired());
+}
+
+TEST(Watch, ActsWhenItHearsNoGateAfterItsOwnStart) {
+  Watched x;
+  x.run(990, 0, false);
+  EXPECT_FALSE(x.w.fired());
+  x.run(60, 0, false);
+  EXPECT_TRUE(x.w.fired());
+  x.run(500, 1, false);
+  EXPECT_TRUE(x.w.fired());  // it may have been driving all the time
+  x.run(100, 1, true);
+  EXPECT_FALSE(x.w.fired());
+  EXPECT_EQ(x.w.stops(), 1u);
+}
+
+TEST(Watch, AnotherGateDoesNotStandInForItsOwn) {
+  Watched x;
+  x.run(1000, 1, false);
+  x.run(200, 2, true);
+  EXPECT_EQ(x.w.bound(), 1u);
+  x.run(200, 2, false);
+  EXPECT_TRUE(x.w.fired());
+  EXPECT_EQ(x.w.bound(), 1u);
+  x.run(100, 2, true);  // a latched successor may take over
+  EXPECT_FALSE(x.w.fired());
+  EXPECT_EQ(x.w.bound(), 2u);
 }
 
 TEST(Watch, OldStateDoesNotKeepItQuiet) {
-  Watch w(0);
-  w.gate(10 * kMs, 10 * kMs, false);
-  for (Ns now = 20 * kMs; now < 1000 * kMs; now += 10 * kMs) w.gate(now, 10 * kMs, false), w.tick(now);
-  EXPECT_TRUE(w.fired());
+  Watched x;
+  x.run(500, 1, false);
+  const Ns sent = x.now;
+  for (int i = 0; i < 100; ++i) x.w.gate(x.now, 1, sent, false), x.run(10, 0, false);
+  EXPECT_TRUE(x.w.fired());
 }
 
 TEST(Watch, WokenWithOldStateInItsQueueItFires) {
-  Watch w(0);
-  Ns now = 0;
-  for (; now < 1000 * kMs; now += 10 * kMs) w.gate(now, now, false), w.tick(now);
-  const Ns sent = now;
-  now += 2000 * kMs;
-  w.gate(now, sent, false);  // what waited
-  for (const Ns end = now + 100 * kMs; now < end; now += 10 * kMs) w.tick(now);
-  EXPECT_TRUE(w.fired());
+  Watched x;
+  x.run(1000, 1, false);
+  const Ns sent = x.now;
+  x.now += 2000 * kMs;
+  x.w.gate(x.now, 1, sent, false);  // what waited
+  x.run(100, 0, false);
+  EXPECT_TRUE(x.w.fired());
 }
 
 TEST(StopBurst, RepeatsThenFallsSilent) {

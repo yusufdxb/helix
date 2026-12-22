@@ -9,7 +9,8 @@ void Config::validate() const {
   for (Ns t : {command_timeout, supervisor_timeout, watch_timeout, max_pause, settle, stream_span})
     if (t < 20 * kMs || t > 5000 * kMs) throw std::invalid_argument("gate: every time must be between 0.02 and 5 s");
   // Otherwise one message, from before its sender died, could satisfy a release on its own.
-  if (settle < supervisor_timeout || settle < watch_timeout) throw std::invalid_argument("gate: settle is shorter than a heartbeat timeout");
+  for (Ns t : {command_timeout, supervisor_timeout, watch_timeout})
+    if (settle < t + 100 * kMs) throw std::invalid_argument("gate: settle must exceed every timeout by 0.1 s");
   if (stream_count < 2) throw std::invalid_argument("gate: stream_count must be at least 2");
   if (stream_span >= command_timeout * (stream_count - 1))
     throw std::invalid_argument("gate: no stream could ever satisfy stream_span");
@@ -17,7 +18,8 @@ void Config::validate() const {
 
 std::string names(uint32_t c) {
   static constexpr const char* kNames[] = {"start", "supervisor_stop", "supervisor_lost", "supervisor_changed",
-      "watch_lost", "watch_fired", "no_driver", "driver_changed", "paused", "bad_command", "command_conflict", "operator"};
+      "watch_lost", "watch_fired", "no_driver", "driver_changed", "paused", "bad_command", "command_conflict", "operator",
+      "commands_lost"};
   std::string out;
   for (size_t i = 0; i < std::size(kNames); ++i)
     if (c & (1u << i)) out += (out.empty() ? "" : ",") + std::string(kNames[i]);
@@ -33,7 +35,7 @@ Gate::Gate(const Config& cfg, uint64_t epoch, Ns now) : cfg_(cfg), epoch_(epoch)
 }
 
 void Gate::close() {
-  passing_ = false;
+  passing_ = moving_ = false;
   run_ = 0;
   ++stops_;
 }
@@ -64,7 +66,10 @@ void Gate::tick(Ns now) {
   if (!sup_seen_ || now - sup_last_ > cfg_.supervisor_timeout) sup_ok_since_ = -1, set(kSupervisorLost, true);
   if (cfg_.need_watch && (!watch_seen_ || now - watch_last_ > cfg_.watch_timeout))
     watch_ok_since_ = -1, set(kWatchLost, true);
-  if (passing_ && now - cmd_last_ > cfg_.command_timeout) close();
+  if (passing_ && now - cmd_last_ > cfg_.command_timeout) {
+    if (moving_) event(kCommandsLost);
+    else close();
+  }
 }
 
 void Gate::supervisor(Ns now, uint64_t source, bool stop) {
@@ -77,8 +82,9 @@ void Gate::supervisor(Ns now, uint64_t source, bool stop) {
   else if (sup_ok_since_ < 0) sup_ok_since_ = now;
 }
 
-void Gate::watch(Ns now, Ns sent, bool fired) {
+void Gate::watch(Ns now, uint64_t gate, Ns sent, bool fired) {
   tick(now);
+  if (gate != epoch_) return;
   if (!cfg_.need_watch || now - sent > cfg_.watch_timeout || sent > now) return;  // old, or not from this computer
   if (!watch_seen_ || sent > watch_last_) watch_last_ = sent;
   watch_seen_ = true;
@@ -117,7 +123,7 @@ bool Gate::command(Ns now, uint64_t source, bool finite, bool neutral) {
   if (latched()) return false;
   if (run_++ == 0) run_start_ = now;
   if (!passing_ && (run_ < cfg_.stream_count || now - run_start_ < cfg_.stream_span)) return false;
-  passing_ = true;
+  passing_ = true, moving_ = !neutral;
   return true;
 }
 
@@ -152,10 +158,14 @@ std::string Gate::release(Ns now, const std::string& t) {
   return "";
 }
 
-void Watch::gate(Ns now, Ns sent, bool latched) {
-  if (sent > now || now - sent > timeout_) return;
-  if (!seen_ || sent > last_) last_ = sent;
-  seen_ = true;
+void Watch::gate(Ns now, uint64_t epoch, Ns sent, bool latched) {
+  if (epoch == 0 || sent > now || now - sent > timeout_) return;
+  if (epoch != bound_) {
+    // Never heard one: take the first. Lost ours: a successor counts once it is latched. Otherwise it is none of ours.
+    if (fired_ ? !latched : bound_ != 0) return;
+    bound_ = epoch, last_ = sent;
+  }
+  if (sent > last_) last_ = sent;
   if (latched) fired_ = false;  // the gate has taken over, and stays shut
 }
 
@@ -163,7 +173,8 @@ void Watch::tick(Ns now) {
   // After a pause of its own the watcher first reads what waited for it.
   if (now - last_run_ > 100 * kMs) grace_until_ = now + 50 * kMs;
   if (now > last_run_) last_run_ = now;
-  if (seen_ && !fired_ && now > grace_until_ && now - last_ > timeout_) fired_ = true, ++stops_;
+  const bool lost = bound_ ? now - last_ > timeout_ : now - start_ > start_timeout_;
+  if (lost && !fired_ && now > grace_until_) fired_ = true, ++stops_;
 }
 
 bool StopBurst::due(Ns now) {

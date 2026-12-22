@@ -1,5 +1,5 @@
 // helix_gate_release: shows why the gate is latched, asks, and releases it.
-//   ros2 run helix_gate helix_gate_release [--yes]
+//   ros2 run helix_gate helix_gate_release [--yes] [OUTPUT]      OUTPUT: the gate's output, default /cmd_vel
 // Exit status: 0 released, 1 refused or not confirmed, 2 no gate.
 #include <iostream>
 
@@ -8,12 +8,13 @@
 #include "helix_msgs/srv/release_stop.hpp"
 
 // 0 released, 1 refused or not confirmed, 2 no answer, 3 no gate found
-static int release(bool yes) {
+static int release(bool yes, const std::string& topic) {
   using namespace std::chrono_literals;
   auto n = std::make_shared<rclcpp::Node>("helix_gate_release", helix_gate::fixed_options());
+  const std::string output = helix_gate::resolved(*n, topic);
   helix_msgs::msg::GateState s;
-  auto sub = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(1).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
-  auto client = n->create_client<helix_msgs::srv::ReleaseStop>("/helix_gate/release");
+  auto sub = n->create_subscription<helix_msgs::msg::GateState>(helix_gate::own(output, "state"), rclcpp::QoS(1).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
+  auto client = n->create_client<helix_msgs::srv::ReleaseStop>(helix_gate::own(output, "release"));
   rclcpp::MessageInfo info;
   helix_gate::Pace pace(100);
   const auto newest = [&](double seconds) {
@@ -42,12 +43,16 @@ static int release(bool yes) {
 }
 
 int main(int argc, char** argv) {
-  const bool yes = argc > 1 && std::string(argv[1]) == "--yes";
+  bool yes = false;
+  std::string output = "/cmd_vel";
+  for (int i = 1; i < argc && std::string(argv[i]) != "--ros-args"; ++i)
+    if (std::string(argv[i]) == "--yes") yes = true;
+    else output = argv[i];
   // With Cyclone DDS, after the wall clock was stepped back, a new participant sometimes never finds the gate, and
   // the next one does. So a new one is made instead of waiting longer.
   for (int i = 0; i < 4; ++i) {
     rclcpp::init(argc, argv);
-    const int r = release(yes);
+    const int r = release(yes, output);
     rclcpp::shutdown();
     if (r != 3) return r;
     std::cerr << "no word from a gate yet\n";

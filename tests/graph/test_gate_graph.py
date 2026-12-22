@@ -12,10 +12,11 @@ import re
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
-from conftest import HERE, exe
+from conftest import HERE, Shim, exe
 from geometry_msgs.msg import Twist
 from helix_msgs.msg import GateState
 from rclpy.utilities import get_rmw_implementation_identifier
@@ -81,20 +82,62 @@ def test_clock_shim_covers_and_steps_every_wall_clock_wait(tmp_path):
 
 # ---------------------------------------------------------------- one process each, against the test's own node
 
-def gate(g, *params, name="helix_gate"):
-    return g.run([exe("helix_gate", name), "--ros-args", *(x for p in params for x in ("-p", p))], name)
+# The tests of the review's findings must fail on the code that was reviewed, which used other names:
+#   HELIX_GATE_TOPICS=/helix_gate python3 -m pytest ... -k finding      in a workspace with commit 48e2efa
+TOPICS = os.environ.get("HELIX_GATE_TOPICS")
+
+
+def own(what, output="/cmd_vel"):
+    return f"{TOPICS or output + '/helix_gate'}/{what}"
+
+
+def gate(g, *params, name="helix_gate", env=None):
+    return g.run([exe("helix_gate", name), "--ros-args", *(x for p in params for x in ("-p", p))], name, env)
+
+
+def watcher(g, *params):
+    return gate(g, *params, name="helix_gate_watch")
 
 
 def standin(g, *args, env=None):
     return g.run([exe("helix_gate", "gate_standin"), *args], args[0], env)
 
 
-def release(g):
-    return subprocess.run([exe("helix_gate", "helix_gate_release"), "--yes"], env=g.env, capture_output=True, text=True, timeout=80)
+def release(g, *output):
+    return subprocess.run([exe("helix_gate", "helix_gate_release"), "--yes", *output], env=g.env, capture_output=True, text=True, timeout=80)
 
 
-def states(g):
-    return g.watch("/helix_gate/state", GateState, 10, lambda m: m)
+def states(g, output="/cmd_vel"):
+    return g.watch(own("state", output), GateState, 10, lambda m: m)
+
+
+class Driving:
+    """A gate, its watcher, a supervisor and navigation, released and moving. `out` is what the driver hears."""
+
+    def __init__(self, g, *params, gate_env=None, nav_env=None, move=True):
+        self.g = g
+        self.out = g.watch("/cmd_vel", Twist, 100, lambda m: m.linear.x)
+        self.rec = states(g)
+        self.gate = gate(g, *params, env=gate_env)
+        self.watch = watcher(g)
+        self.sup = standin(g, "sup", "/helix/stop", g.tmp / "sup.txt")
+        ready(g, self.rec)
+        r = release(g)
+        assert r.returncode == 0, r.stdout + r.stderr
+        if move:
+            self.nav = standin(g, "nav", "/cmd_vel_in", "0.3", g.tmp / "nav.txt", env={"VX_NOW": "1", **(nav_env or {})})
+            self.moving(20)
+
+    def moving(self, timeout):
+        n = len(self.out)
+        self.g.until(lambda: any(v != 0 for _, v in self.out[n:]), timeout, "motion")
+
+    def stopped(self, timeout, still=2.0):
+        """The driver hears zero within the timeout, as the last word, and nothing else follows."""
+        self.g.until(lambda: self.out[-1][1] == 0, timeout, "a stop at the driver")
+        n = len(self.out)
+        self.g.spin(still)
+        assert all(v == 0 for _, v in self.out[n:])
 
 
 def ready(g, rec, timeout=30):
@@ -142,7 +185,7 @@ def test_operator_stop_latches_and_the_release_tool_reports(graph):
     assert r.returncode == 0, r.stdout + r.stderr
     nav = standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "nav.txt", env={"VX_NOW": "1"})
     graph.until(lambda: any(v == 0.3 for _, v in out), 20, "motion")
-    cli = graph.node.create_client(Trigger, "/helix_gate/stop")
+    cli = graph.node.create_client(Trigger, own("stop"))
     graph.until(cli.service_is_ready, 20, "the stop service")
     f = cli.call_async(Trigger.Request())
     graph.until(f.done, 10, "the answer")
@@ -156,37 +199,155 @@ def test_operator_stop_latches_and_the_release_tool_reports(graph):
     nav.kill()
 
 
-def test_commands_that_were_sent_long_ago_are_ignored(graph, wall_clock):
-    """They arrive now, at the normal rate. Only the time at which they were sent, 10 s ago, tells them from new ones."""
-    out, rec = graph.watch("/cmd_vel", Twist, 10, lambda m: m.linear.x), states(graph)
-    g = gate(graph)
-    gate(graph, name="helix_gate_watch")
+# ---------------------------------------------------------------- findings of the independent review of 48e2efa
+
+def test_finding_1_another_gate_does_not_hide_the_death_of_this_one(graph):
+    d = Driving(graph)
+    gate(graph, "input:=/other_in", "output:=/other_out")
+    graph.until(lambda: graph.node.count_publishers("/other_out") == 1, 20, "the other gate")
+    graph.spin(1)
+    assert d.out[-1][1] != 0
+    d.gate.kill()
+    d.stopped(3)
+
+
+def test_finding_1_a_relative_or_remapped_name_is_the_same_output(graph):
+    gate(graph)
+    graph.until(lambda: graph.node.count_publishers("/cmd_vel") == 1, 30, "the first gate")
+    second = gate(graph, "output:=cmd_vel")
+    third = graph.run([exe("helix_gate", "helix_gate"), "--ros-args", "-p", "output:=/x", "-r", "/x:=/cmd_vel"], "remapped")
+    graph.until(lambda: second.poll() is not None and third.poll() is not None, 20, "both refusals")
+    assert second.returncode == third.returncode == 1
+
+
+def test_finding_2_no_release_while_a_sender_with_a_wrong_clock_commands_motion(graph, wall_clock):
+    """Its commands arrive now, stamped 1 s ago. When its clock is corrected nothing may start to move."""
+    d = Driving(graph, move=False)
+    d.sup.kill()
+    d.sup.wait()
+    graph.until(lambda: d.rec[-1][1].latched, 10, "the latch")
+    d.sup = standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
+    wall_clock.step(-1)
+    d.nav = standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "nav.txt", env={"VX_NOW": "1", **wall_clock.env})
+    graph.until(lambda: (graph.tmp / "nav.txt").exists(), 20, "navigation")
+    graph.spin(3)
+    r = release(graph)
+    wall_clock.step(0)
+    n = len(d.out)
+    graph.spin(2)
+    assert all(v == 0 for _, v in d.out[n:]), "moved by itself after the clock was corrected"
+    assert r.returncode == 1 and "still commands motion" in r.stdout
+
+
+@pytest.mark.parametrize("gate_fault", ["frozen", "killed"])
+def test_finding_3_a_restarted_watcher_stops_a_gate_it_has_never_heard(graph, gate_fault):
+    d = Driving(graph)
+    d.watch.kill()
+    d.watch.wait()
+    graph.spin(0.1)
+    d.gate.send_signal(signal.SIGSTOP if gate_fault == "frozen" else signal.SIGKILL)
+    graph.spin(0.5)
+    assert d.out[-1][1] != 0  # nobody was left to stop it
+    d.watch = watcher(graph)
+    d.stopped(5)
+    d.gate.send_signal(signal.SIGCONT)
+    graph.spin(1)
+    assert d.out[-1][1] == 0
+
+
+def test_a_watcher_that_starts_first_does_not_prevent_a_start(graph):
+    watcher(graph)
+    graph.until(lambda: graph.node.count_publishers("/cmd_vel") == 1, 30, "the watcher")
+    graph.spin(2)  # longer than its start timeout: it has fired
+    graph.watch("/cmd_vel", Twist, 10, lambda m: m.linear.x)
+    rec = states(graph)
+    gate(graph)
     standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
     ready(graph, rec)
     assert release(graph).returncode == 0
-    wall_clock.step(-10)
-    old = standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "old.txt", env={"VX_NOW": "1", **wall_clock.env})
-    graph.until(lambda: "ignored" in g.log.read_text(), 20, "the warning")
+
+
+@pytest.mark.parametrize("mode", ["before sending", "while sending"])
+def test_finding_4_a_freeze_lets_at_most_one_old_command_out(graph, mode, monkeypatch):
+    """The gate stalls at the worst moments that exist. Before the last look at the clock: nothing old gets out.
+    After it: exactly the one command in its hands, and the stop follows at once."""
+    inc = "/opt/ros/humble/include"
+    monkeypatch.setenv("C_INCLUDE_PATH", ":".join(f"{inc}/{p}" for p in ("rmw", "rcutils", "rosidl_runtime_c", "rosidl_typesupport_interface")))
+    shim = Shim(graph.tmp, "gateshim", "GATESHIM_FILE")
+    d = Driving(graph, gate_env=shim.env)
+    seen = (graph.tmp / "gateshim.value")
+    shim.set(2 if mode == "before sending" else 3)
+    graph.until(lambda: seen.read_bytes() == bytes(8), 10, "the stall")
+    begin = time.monotonic()
+    graph.spin(1.5)
+    late = [(t, v) for t, v in d.out if t > begin + 0.2]
+    old = [t for t, v in late if v != 0]
+    assert len(old) == (0 if mode == "before sending" else 1), late
+    after = [t for t, v in late if v == 0 and (not old or t >= old[0])]
+    assert after and (not old or after[0] - old[0] < 0.1)
+    assert "paused" in d.rec[-1][1].causes
+
+
+@pytest.mark.parametrize("skew", [0.03, -0.2, -30, 30])
+def test_finding_5_clocks_that_disagree_change_nothing(graph, wall_clock, skew):
+    d = Driving(graph)
+    wall_clock.step(skew)
+    d.sup.kill()
+    d.nav.kill()
+    d.sup.wait()
+    d.nav.wait()
+    d.stopped(5, 0.1)
+    standin(graph, "sup", "/helix/stop", graph.tmp / "sup2.txt", env=wall_clock.env)
+    ready(graph, d.rec)
+    assert release(graph).returncode == 0
+    standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "nav2.txt", env={"VX_NOW": "1", **wall_clock.env})
+    d.moving(20)
+    graph.spin(2)
+    assert d.out[-1][1] == 0.3 and not d.rec[-1][1].latched
+
+
+def test_finding_7_silence_in_motion_needs_a_release_and_silence_after_zero_does_not(graph):
+    d = Driving(graph)
+    d.nav.send_signal(signal.SIGUSR1)  # the goal is reached: zero
+    graph.until(lambda: d.out[-1][1] == 0, 10, "zero")
+    graph.spin(0.3)
+    d.nav.send_signal(signal.SIGHUP)  # silence
     graph.spin(1)
-    assert all(v == 0 for _, v in out)
-    old.kill()
-    old.wait()
-    standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "nav.txt", env={"VX_NOW": "1"})
-    graph.until(lambda: any(v == 0.3 for _, v in out), 20, "motion from commands sent now")
+    assert not d.rec[-1][1].latched
+    d.nav.send_signal(signal.SIGUSR2)  # the next goal
+    d.moving(5)
+    d.nav.send_signal(signal.SIGHUP)  # silence in motion
+    d.stopped(3, 0.5)
+    d.nav.send_signal(signal.SIGUSR2)
+    graph.spin(2)
+    assert d.out[-1][1] == 0 and "commands_lost" in d.rec[-1][1].causes
+
+
+def test_finding_9_a_reader_without_a_name_gets_no_motion(graph, monkeypatch):
+    inc = "/opt/ros/humble/include"
+    monkeypatch.setenv("C_INCLUDE_PATH", ":".join(f"{inc}/{p}" for p in ("rmw", "rcutils", "rosidl_runtime_c", "rosidl_typesupport_interface")))
+    shim = Shim(graph.tmp, "gateshim", "GATESHIM_FILE")
+    d = Driving(graph, "driver_node:=observer", gate_env=shim.env)
+    shim.set(1)
+    late = []  # what a driver that has just started would hear
+    graph.node.create_subscription(Twist, "/cmd_vel", lambda m: late.append(m.linear.x), 100)
+    d.stopped(5)
+    assert late and all(v == 0 for v in late)
+    assert "driver_changed" in d.rec[-1][1].causes
 
 
 def test_unitree_output_sends_move_and_stopmove_only(graph):
     """Every request that leaves the gate and its watcher, through motion, a stop, the gate's death and its return."""
     api = pytest.importorskip("unitree_api.msg")
     out = graph.watch("/api/sport/request", api.Request, 50, lambda m: (m.header.identity.api_id, m.parameter))
-    rec = states(graph)
+    rec = states(graph, "/api/sport/request")
     args = ("output:=/api/sport/request", "output_type:=unitree_sport")
     g1 = gate(graph, *args)
     gate(graph, *args, name="helix_gate_watch")
     sup = standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
     graph.until(lambda: out, 30, "the first stop")
     ready(graph, rec)
-    assert release(graph).returncode == 0
+    assert release(graph, "/api/sport/request").returncode == 0
     standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "nav.txt", env={"VX_NOW": "1"})
     graph.until(lambda: any(a == 1008 for _, (a, _) in out), 20, "a Move")
     g1.kill()

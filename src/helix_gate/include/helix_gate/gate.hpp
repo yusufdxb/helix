@@ -6,8 +6,11 @@
 //   - the supervisor's stop signal is fresh and says "no stop"
 //   - its watcher is alive (see Watch)
 //   - commands arrive as a steady stream from one source
-// Losing the command stream only closes the gate: a new steady stream opens it again.
-// Everything else latches it, and only release() with the current token opens it.
+// A command stream that ends with zero only closes the gate: a new steady stream opens it again. Everything else
+// latches it, a stream that breaks off in motion included, and only release() with the current token opens it.
+//
+// No sender's clock is used, because it need not agree with this one. A message counts from its arrival, so a message
+// that was delayed on the way, by less than the timeout, extends that timeout by its delay: at most to twice its length.
 #pragma once
 
 #include <cstdint>
@@ -23,18 +26,13 @@ struct Config {
   Ns supervisor_timeout = 500 * kMs;  // /helix/stop is sent at 10 Hz
   Ns watch_timeout = 500 * kMs;       // the watcher beats at 20 Hz
   Ns max_pause = 300 * kMs;           // the gate itself did not run for this long
-  Ns settle = 500 * kMs;              // how long all must be well, and the command neutral, before a release
+  Ns settle = 1000 * kMs;             // how long all must be well, and the command neutral, before a release
   Ns stream_span = 100 * kMs;         // a stream is at least stream_count commands over this time;
   int stream_count = 3;               // a backlog delivered at once is not a stream
   bool need_watch = true;
   // Throws std::invalid_argument for values that would switch a check off.
   void validate() const;
 };
-
-// Whether a message is young enough to act on, from its age since it was SENT. Both times are read from the same wall
-// clock, so a step of that clock only spoils the messages that were under way at that moment.
-// A negative age means that the clocks do not agree: not usable either.
-constexpr bool recent(Ns age, Ns limit) { return age >= -20 * kMs && age <= limit; }
 
 enum Cause : uint32_t {
   kStart = 1u << 0,              // this gate process has not been released yet
@@ -49,6 +47,7 @@ enum Cause : uint32_t {
   kBadCommand = 1u << 9,         // not a finite number
   kCommandConflict = 1u << 10,   // two sources command at once
   kOperator = 1u << 11,
+  kCommandsLost = 1u << 12,      // the commands broke off while they asked for motion
 };
 std::string names(uint32_t causes);
 
@@ -58,9 +57,11 @@ class Gate {
 
   // Inputs. Feed stops before commands. `source` identifies the sending process (its DDS writer).
   void supervisor(Ns now, uint64_t source, bool stop);
-  void watch(Ns now, Ns sent, bool fired);
+  // `gate` is the epoch of the gate that the watcher watches. Any other than this one does not count.
+  void watch(Ns now, uint64_t gate, Ns sent, bool fired);
   void driver(Ns now, uint64_t identity);  // 0 = nobody receives the output
   void operator_stop(Ns now);
+  // Feed every command that arrives, whatever is wrong with it: a release is refused while anything asks for motion.
   // True: pass this command on now.
   bool command(Ns now, uint64_t source, bool finite, bool neutral);
   // Call often, and first after every wait. Applies the timeouts.
@@ -87,7 +88,7 @@ class Gate {
   const uint64_t epoch_;
   uint32_t causes_ = 0, active_ = 0;
   uint64_t latch_id_ = 0, stops_ = 0;
-  bool passing_ = false;
+  bool passing_ = false, moving_ = false;  // moving_: the last command that was passed on asked for motion
   Ns last_run_;
   uint64_t sup_source_ = 0, driver_ = 0, cmd_source_ = 0;
   bool sup_seen_ = false, watch_seen_ = false, driver_known_ = false;
@@ -97,21 +98,27 @@ class Gate {
   bool cmd_seen_ = false, motion_seen_ = false;
 };
 
-// The second process: it hears the gate's state and tells the driver to stop when the gate is gone.
-// It can only stop. It fires once per loss, and says so until the gate is back and latched.
+// The second process: it hears the gate's state and tells the driver to stop when the gate is gone. It can only stop.
+//
+// It is bound to one gate process by its epoch: the first one it hears. Another gate cannot stand in for it. It fires
+// when that gate is silent for `timeout`, and when it has heard none at all for `start_timeout` after its own start,
+// because a gate may have died or frozen in motion before that. It fires once per loss and says so until a gate, the
+// same or a new one, reports that it is latched. Only then does it bind to a new one.
 class Watch {
  public:
-  explicit Watch(Ns now, Ns timeout = 300 * kMs) : timeout_(timeout), last_run_(now) {}
-  void gate(Ns now, Ns sent, bool latched);
+  explicit Watch(Ns now, Ns timeout = 300 * kMs, Ns start_timeout = 1000 * kMs)
+      : timeout_(timeout), start_timeout_(start_timeout), start_(now), last_run_(now) {}
+  void gate(Ns now, uint64_t epoch, Ns sent, bool latched);
   void tick(Ns now);  // call after all waiting gate messages were fed
   bool fired() const { return fired_; }
+  uint64_t bound() const { return bound_; }  // 0 = none yet
   uint64_t stops() const { return stops_; }
 
  private:
-  const Ns timeout_;
+  const Ns timeout_, start_timeout_, start_;
   Ns last_run_, grace_until_ = 0, last_ = 0;
-  bool seen_ = false, fired_ = false;
-  uint64_t stops_ = 0;
+  uint64_t bound_ = 0, stops_ = 0;
+  bool fired_ = false;
 };
 
 // Repeats a stop for a while, then is silent. Silence matters: requests repeated for ever would

@@ -42,14 +42,12 @@ uint64_t source_of(const Info& info) {  // FNV-1a over the writer's id
   return h;
 }
 
-// Time since the message was sent, from the stamp that the sender's middleware put on it. The time it was
-// received would not do: a frozen process also freezes its middleware, which then "receives" old messages on waking.
-template <class Info>
-Ns age_of(const Info& info) {
-  timespec t{};
-  clock_gettime(CLOCK_REALTIME, &t);
-  return static_cast<Ns>(t.tv_sec) * 1'000'000'000 + t.tv_nsec - info.get_rmw_message_info().source_timestamp;
+// Everything that belongs to one output is named after it, so that gates for different outputs cannot be confused.
+// Relative names and remappings are resolved first: "cmd_vel" and "/cmd_vel" are one output.
+inline std::string resolved(rclcpp::Node& n, const std::string& topic) {
+  return n.get_node_topics_interface()->resolve_topic_name(topic);
 }
+inline std::string own(const std::string& output, const char* what) { return output + "/helix_gate/" + what; }
 
 // One gate and one watcher per output, on this computer. The kernel frees the name when the process
 // dies, however it dies, so there is no lock file to go stale.
