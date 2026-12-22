@@ -64,7 +64,9 @@ No robot was involved in any of this.
 ## What is open
 
 - **Nothing outside the recovery node enforces a stop.** The heartbeat monitor reports its death, but no component acts on it. Independent stop enforcement is being built for version 3 and is not verified.
-- **The last links are untested:** the GO2's driver and motion controller have never received a stop from this code in a recorded run on `main`. [Every link, with its status](docs/STOP_CHAIN.md).
+- **The last links are untested:** the GO2's driver and motion controller have never received a stop from this code in a recorded run on `main`. [Every link, with its status](docs/STOP_CHAIN.md). At least one public driver would drop it: [`go2_ros2_sdk`](https://github.com/abizovnuralem/go2_ros2_sdk/blob/b440609591a249e7bdd4bbc88e056a3660575447/go2_robot_sdk/go2_robot_sdk/application/services/robot_control_service.py#L22-L32) sends a move command only if a velocity is not zero, so HELIX's zero velocity would never reach the robot through it. This is from reading its source, not from a test.
+- **False stops at startup.** HELIX can ask for a stop 2 to 4 s after it starts although the sensor is healthy, because it compares the first readings with a baseline of two or three values. In software on a busy CPU, this happened in 8 of 44 normal starts with FastDDS and in none of 12 with CycloneDDS. Proposed, not built: no verdict before a minimum number of real readings, while a sensor that never connects is still reported.
+- **Late faults on slow topics.** With one sample per second, as on `/diagnostics`, a stall of the detector delays a fault to 5 to 7 s instead of 2 s. Proposed, not tested: raise the detector's restart limit from 1.0 to 1.5 s.
 - **`twist_mux` uses the wall clock.** After a step back, an idle joystick can block both the stop and navigation.
 - **Few hardware runs.** One robot, runs of up to an hour, one successful injected detection.
 
