@@ -94,15 +94,20 @@ def _run_once(rmw, shim, commands, **scenario):
     env["ROS_LOCALHOST_ONLY"] = "1"
     stepped = {**env, "LD_PRELOAD": str(shim), "CLOCK_STEPS_FILE": str(schedule),
                "CLOCK_STEP_TRACE": str(shim.with_name("published"))}
-    procs = [
-        subprocess.Popen([*TIED, *c], env=stepped, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for c in commands]
+    logs = [shim.with_name(f"process{i}.log") for i in range(len(commands))]
+    procs = []
+    for command, log in zip(commands, logs):
+        with log.open("w") as out:
+            procs.append(subprocess.Popen(
+                [*TIED, *command], env=stepped, stdout=out, stderr=subprocess.STDOUT))
     try:
         done = subprocess.run(
             [*SCENARIO, "observe", json.dumps({"schedule": str(schedule), **scenario})],
             env=stepped, capture_output=True, text=True, timeout=55)
         assert done.returncode == 0, done.stderr[-2000:]
-        assert [p.poll() for p in procs] == [None] * len(procs), "a node process died"
+        dead = [f"{' '.join(c[2:])} exited with {p.returncode}:\n{log.read_text()[-600:]}"
+                for c, p, log in zip(commands, procs, logs) if p.poll() is not None]
+        assert not dead, "\n".join(dead)
     finally:
         for p in procs:
             p.kill()
