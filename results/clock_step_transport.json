@@ -1,300 +1,341 @@
 {
- "kind": "software test; emulated wall-clock steps; no robot",
+ "kind": "software test, no robot; emulated wall-clock steps",
  "command": "python3 scripts/clock_step_transport.py --out results/clock_step_transport.json",
- "code": "5ed6300 or its child commit",
+ "code": "f42310c or its child commit",
  "load": "2 CPUs shared with 2 busy loops",
+ "step_s": 30,
  "conditions": [
   {
    "rmw": "rmw_fastrtps_cpp",
    "steps": "none",
-   "shared_memory": true,
+   "timers": "helix",
    "steps_per_run": 0,
    "runs": [
     {
-     "longest_publish_pause_s": 0.062,
-     "longest_delivery_gap_s": 0.069,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.055,
+     "publisher_cpu_wait_in_gap_s": 0.006,
+     "observer_cpu_wait_in_gap_s": 0.006,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.106,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.056,
-     "longest_delivery_gap_s": 0.057,
+     "publish_pause_s": 0.055,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.055,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.009,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.109,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.056,
-     "longest_delivery_gap_s": 0.057,
+     "publish_pause_s": 0.052,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.053,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.006,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.108,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     }
    ]
   },
   {
    "rmw": "rmw_fastrtps_cpp",
    "steps": "back",
-   "shared_memory": true,
+   "timers": "helix",
    "steps_per_run": 15,
    "runs": [
     {
-     "longest_publish_pause_s": 0.058,
-     "longest_delivery_gap_s": 0.518,
-     "delivery_gaps_over_0.12_s": [
-      0.162,
-      0.219,
-      0.512,
-      0.464,
-      0.165,
-      0.518,
-      0.514
-     ],
-     "of_which_with_a_port_rebuild": 7,
-     "port_rebuilds": 98,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.004,
+     "delivery_gap_s": 0.055,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.007,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.107,
+     "port_rebuilds": 0,
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.066,
-     "longest_delivery_gap_s": 1.852,
-     "delivery_gaps_over_0.12_s": [
-      0.213,
-      0.512,
-      0.37,
-      0.261,
-      0.51,
-      0.215,
-      0.51,
-      0.165,
-      0.46,
-      0.261,
-      0.262,
-      0.467,
-      0.212,
-      0.51,
-      0.461,
-      0.211,
-      0.362,
-      0.317,
-      0.16,
-      1.852
-     ],
-     "of_which_with_a_port_rebuild": 20,
-     "port_rebuilds": 146,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.004,
+     "delivery_gap_s": 0.055,
+     "publisher_cpu_wait_in_gap_s": 0.002,
+     "observer_cpu_wait_in_gap_s": 0.007,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.109,
+     "port_rebuilds": 0,
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.061,
-     "longest_delivery_gap_s": 0.462,
-     "delivery_gaps_over_0.12_s": [
-      0.424,
-      0.166,
-      0.307,
-      0.315,
-      0.162,
-      0.16,
-      0.31,
-      0.369,
-      0.412,
-      0.462,
-      0.262,
-      0.264,
-      0.158,
-      0.458,
-      0.16,
-      0.122,
-      0.343
-     ],
-     "of_which_with_a_port_rebuild": 17,
-     "port_rebuilds": 154,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "publish_pause_s": 0.055,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.006,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.107,
+     "port_rebuilds": 0,
+     "crashed": []
     }
    ]
   },
   {
    "rmw": "rmw_fastrtps_cpp",
    "steps": "forward",
-   "shared_memory": true,
+   "timers": "helix",
    "steps_per_run": 15,
    "runs": [
     {
-     "longest_publish_pause_s": 0.059,
-     "longest_delivery_gap_s": 0.059,
+     "publish_pause_s": 0.055,
+     "publisher_cpu_wait_in_it_s": 0.005,
+     "delivery_gap_s": 0.055,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.008,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.109,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.061,
-     "longest_delivery_gap_s": 0.063,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.001,
+     "observer_cpu_wait_in_gap_s": 0.005,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.105,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.059,
-     "longest_delivery_gap_s": 0.061,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.055,
+     "publisher_cpu_wait_in_gap_s": 0.002,
+     "observer_cpu_wait_in_gap_s": 0.01,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.105,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     }
    ]
   },
   {
    "rmw": "rmw_fastrtps_cpp",
    "steps": "back",
-   "shared_memory": false,
+   "timers": "plain",
    "steps_per_run": 15,
    "runs": [
     {
-     "longest_publish_pause_s": 0.064,
-     "longest_delivery_gap_s": 0.07,
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.056,
+     "publisher_cpu_wait_in_gap_s": 0.006,
+     "observer_cpu_wait_in_gap_s": 0.002,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.106,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.06,
-     "longest_delivery_gap_s": 0.064,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.007,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.105,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.066,
-     "longest_delivery_gap_s": 0.066,
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.004,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.002,
+     "observer_cpu_wait_in_gap_s": 0.017,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.105,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     }
    ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
    "steps": "none",
-   "shared_memory": false,
+   "timers": "helix",
    "steps_per_run": 0,
    "runs": [
     {
-     "longest_publish_pause_s": 0.059,
-     "longest_delivery_gap_s": 0.066,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.059,
+     "publisher_cpu_wait_in_gap_s": 0.005,
+     "observer_cpu_wait_in_gap_s": 0.035,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.106,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.06,
-     "longest_delivery_gap_s": 0.061,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.053,
+     "publisher_cpu_wait_in_gap_s": 0.003,
+     "observer_cpu_wait_in_gap_s": 0.005,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.108,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.058,
-     "longest_delivery_gap_s": 0.065,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.001,
+     "observer_cpu_wait_in_gap_s": 0.01,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.105,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     }
    ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
    "steps": "back",
-   "shared_memory": false,
+   "timers": "helix",
    "steps_per_run": 15,
    "runs": [
     {
-     "longest_publish_pause_s": 0.058,
-     "longest_delivery_gap_s": 0.061,
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.004,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.004,
+     "observer_cpu_wait_in_gap_s": 0.003,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.107,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.06,
-     "longest_delivery_gap_s": 0.061,
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.004,
+     "delivery_gap_s": 0.057,
+     "publisher_cpu_wait_in_gap_s": 0.004,
+     "observer_cpu_wait_in_gap_s": 0.033,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.107,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.056,
-     "longest_delivery_gap_s": 0.061,
+     "publish_pause_s": 0.052,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.053,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.007,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.106,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     }
    ]
   },
   {
    "rmw": "rmw_cyclonedds_cpp",
    "steps": "forward",
-   "shared_memory": false,
+   "timers": "helix",
    "steps_per_run": 15,
    "runs": [
     {
-     "longest_publish_pause_s": 0.059,
-     "longest_delivery_gap_s": 0.061,
+     "publish_pause_s": 0.053,
+     "publisher_cpu_wait_in_it_s": 0.003,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.001,
+     "observer_cpu_wait_in_gap_s": 0.007,
      "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 0.105,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.163,
-     "longest_delivery_gap_s": 0.166,
+     "publish_pause_s": 0.052,
+     "publisher_cpu_wait_in_it_s": 0.002,
+     "delivery_gap_s": 0.053,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.006,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.105,
+     "port_rebuilds": 0,
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 0.054,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 0.054,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 0.007,
+     "delivery_gaps_over_0.12_s": [],
+     "heartbeat_gap_s": 0.105,
+     "port_rebuilds": 0,
+     "crashed": []
+    }
+   ]
+  },
+  {
+   "rmw": "rmw_cyclonedds_cpp",
+   "steps": "back",
+   "timers": "plain",
+   "steps_per_run": 15,
+   "runs": [
+    {
+     "publish_pause_s": 30.025,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 30.024,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 1.099,
      "delivery_gaps_over_0.12_s": [
-      0.166
+      30.024
      ],
-     "of_which_with_a_port_rebuild": 0,
+     "heartbeat_gap_s": 30.09,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
     },
     {
-     "longest_publish_pause_s": 0.058,
-     "longest_delivery_gap_s": 0.058,
-     "delivery_gaps_over_0.12_s": [],
-     "of_which_with_a_port_rebuild": 0,
+     "publish_pause_s": 30.031,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 30.03,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 1.0,
+     "delivery_gaps_over_0.12_s": [
+      30.03
+     ],
+     "heartbeat_gap_s": 30.081,
      "port_rebuilds": 0,
-     "observer_stalls": 0,
-     "observer_crashed_at_exit": false
+     "crashed": []
+    },
+    {
+     "publish_pause_s": 30.017,
+     "publisher_cpu_wait_in_it_s": 0.0,
+     "delivery_gap_s": 30.017,
+     "publisher_cpu_wait_in_gap_s": 0.0,
+     "observer_cpu_wait_in_gap_s": 1.048,
+     "delivery_gaps_over_0.12_s": [
+      30.017
+     ],
+     "heartbeat_gap_s": 30.075,
+     "port_rebuilds": 0,
+     "crashed": []
     }
    ]
   }

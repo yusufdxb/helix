@@ -75,6 +75,7 @@ The diagram and package table are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) 
 
 - The covered LiDAR and the unplugged microphone were not detected: HELIX only sees signals an adapter bridges into it.
 - Recovery commands were verified at the publisher only: nothing downstream subscribed, and the `twist_mux` fallback has not been run on the GO2.
+- If the recovery node is killed, freezes or restarts during a stop, navigation drives the robot again after 0.5 s: nothing else enforces the stop ([docs/STOP_CHAIN.md](docs/STOP_CHAIN.md)).
 - The shipped detector config misses most sustained faults in synthetic tests, and produced 9 stop events in seven minutes on an idle robot.
 - Results come from one robot, short runs, and single trials; the 1.8 s figure is one injection.
 

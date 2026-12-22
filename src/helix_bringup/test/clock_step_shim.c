@@ -10,6 +10,24 @@
  * reaches the deadline, so a step back during the wait prolongs it by the size
  * of the step. The kernel does that for a real step; here such waits are cut
  * into short slices that check the stepped clock.
+ *
+ * Every wall-clock call must be covered. One that is missed compares stepped
+ * deadlines with the real clock and invents faults: an earlier version missed
+ * gettimeofday() and pthread_mutex_timedlock(), and FastDDS seemed to break.
+ *
+ * Covered: clock_gettime, gettimeofday, time, pthread_cond_timedwait and
+ * _clockwait, pthread_mutex_timedlock and _clocklock, sem_timedwait and
+ * _clockwait. That is every call with a wall-clock reading or deadline that
+ * FastDDS, CycloneDDS, their RMW layers, rcl, rclcpp and rclpy import.
+ *
+ * Not covered:
+ * - futex() through syscall(), which libstdc++ uses for std::future deadlines.
+ *   FastDDS and rclcpp import it; HELIX's nodes and twist_mux made no such call
+ *   with a deadline when counted;
+ * - mq_timedsend and mq_timedreceive, and timer_settime, which only iceoryx
+ *   imports; ROS 2 Humble's CycloneDDS leaves it off by default;
+ * - timerfd: FastDDS (Asio) creates it on CLOCK_MONOTONIC, so it needs nothing;
+ * - sigtimedwait, select, poll, epoll_wait and nanosleep take relative times.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -36,9 +54,15 @@ typedef int (*cond_timedwait_fn)(pthread_cond_t *, pthread_mutex_t *, const stru
 typedef int (*cond_clockwait_fn)(
   pthread_cond_t *, pthread_mutex_t *, clockid_t, const struct timespec *);
 typedef int (*sem_timedwait_fn)(sem_t *, const struct timespec *);
+typedef int (*sem_clockwait_fn)(sem_t *, clockid_t, const struct timespec *);
+typedef int (*mutex_timedlock_fn)(pthread_mutex_t *, const struct timespec *);
+typedef int (*mutex_clocklock_fn)(pthread_mutex_t *, clockid_t, const struct timespec *);
 static cond_timedwait_fn real_cond_timedwait;
 static cond_clockwait_fn real_cond_clockwait;
 static sem_timedwait_fn real_sem_timedwait;
+static sem_clockwait_fn real_sem_clockwait;
+static mutex_timedlock_fn real_mutex_timedlock;
+static mutex_clocklock_fn real_mutex_clocklock;
 
 static long long raw_ns(clockid_t id)
 {
@@ -63,6 +87,9 @@ __attribute__((constructor)) static void init(void)
   }
   real_cond_clockwait = (cond_clockwait_fn)dlsym(RTLD_NEXT, "pthread_cond_clockwait");
   real_sem_timedwait = (sem_timedwait_fn)dlsym(RTLD_NEXT, "sem_timedwait");
+  real_sem_clockwait = (sem_clockwait_fn)dlsym(RTLD_NEXT, "sem_clockwait");
+  real_mutex_timedlock = (mutex_timedlock_fn)dlsym(RTLD_NEXT, "pthread_mutex_timedlock");
+  real_mutex_clocklock = (mutex_clocklock_fn)dlsym(RTLD_NEXT, "pthread_mutex_clocklock");
 
   int fd = open(getenv("CLOCK_STEPS_FILE"), O_RDONLY);
   void *map = mmap(NULL, sizeof(empty), PROT_READ, MAP_SHARED, fd, 0);
@@ -170,4 +197,33 @@ int sem_timedwait(sem_t *restrict sem, const struct timespec *restrict deadline)
   }
   errno = ETIMEDOUT;
   return -1;
+}
+
+int sem_clockwait(
+  sem_t *restrict sem, clockid_t clock, const struct timespec *restrict deadline)
+{
+  return clock == CLOCK_REALTIME ? sem_timedwait(sem, deadline)
+                                 : real_sem_clockwait(sem, clock, deadline);
+}
+
+/* The first attempt does not look at the clock, as in glibc. */
+int pthread_mutex_timedlock(
+  pthread_mutex_t *restrict mutex, const struct timespec *restrict deadline)
+{
+  struct timespec slice;
+  int rc = pthread_mutex_trylock(mutex);
+  while (rc == EBUSY || rc == ETIMEDOUT) {
+    if (!next_slice(deadline, &slice)) {
+      return ETIMEDOUT;
+    }
+    rc = real_mutex_timedlock(mutex, &slice);
+  }
+  return rc;
+}
+
+int pthread_mutex_clocklock(
+  pthread_mutex_t *restrict mutex, clockid_t clock, const struct timespec *restrict deadline)
+{
+  return clock == CLOCK_REALTIME ? pthread_mutex_timedlock(mutex, deadline)
+                                 : real_mutex_clocklock(mutex, clock, deadline);
 }

@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Do RECOVER's zeros still arrive when the computer's wall clock is stepped?
+"""What a step of the wall clock does to HELIX's outputs, stage by stage.
 
-Runs the six HELIX nodes that have timers and an observer, all on one emulated
-wall clock (src/helix_bringup/test/clock_step_shim.c), and steps it 30 s every
-2 s. Reports separately:
+Runs the six HELIX nodes that have timers and an observer, and steps their wall
+clock 30 s every 2 s. Reports separately:
 
-    publish pause   longest time between two publishes, from RECOVER's own log
-    delivery gap    longest time between two arrivals at the observer
+    publish pause   longest time between two zeros RECOVER published, from its
+                    own log, and how much of it its thread waited for a CPU
+    delivery gap    longest time between two zeros arriving at the observer,
+                    and how long the observer's threads waited for a CPU then
+    heartbeat gap   longest silence of any node's heartbeat
     port rebuilds   how often FastDDS replaced a shared-memory port (a new
-                    inode behind /dev/shm/fastrtps_port*), and whether that
-                    happened during the gaps
+                    inode behind /dev/shm/fastrtps_port*)
+
+"plain timers" undoes HELIX's threads (steady rclpy timers only), to show what
+they are for.
 
     clock_step_transport.py --out results/clock_step_transport.json
 
-Software only. No clock is stepped outside these processes. "no shared memory"
-runs in a private network namespace, because ROS_LOCALHOST_ONLY=1 would
-override the transport profile. CPUs are shared with two busy loops.
+emulates the steps for these processes with clock_step_shim.c. --real-clock
+steps the real system clock instead. It refuses to run outside the disposable
+virtual machine that scripts/clock_step_vm.sh starts.
 """
 import argparse
 import json
@@ -30,27 +34,18 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TEST = REPO / "src" / "helix_bringup" / "test"
 SCENARIO = [sys.executable, str(TEST / "clock_step_scenario.py")]
+VM_MARKER = Path("/run/helix-clock-step-vm")
 NODES = ["RecoveryNode", "TopicRateMonitor", "PoseDriftMonitor", "JsonStateParser",
          "DiagnosisNode", "ContextBuffer"]
-READY = ["zero", *(f"beat helix_{n}" for n in (
+BEATS = [f"beat helix_{n}" for n in (
     "recovery_node", "topic_rate_monitor", "pose_drift_monitor", "json_state_parser",
-    "diagnosis_node", "context_buffer"))]
+    "diagnosis_node", "context_buffer")]
 STEPS, DURATION, GAP = 15, 31.0, 0.12
 DOMAIN = 78
 PORTS = range(7400 + 250 * DOMAIN, 7650 + 250 * DOMAIN)  # other domains share /dev/shm
-CONDITIONS = [  # RMW, direction of the steps, shared memory
-    ("rmw_fastrtps_cpp", "none", True), ("rmw_fastrtps_cpp", "back", True),
-    ("rmw_fastrtps_cpp", "forward", True), ("rmw_fastrtps_cpp", "back", False),
-    ("rmw_cyclonedds_cpp", "none", False), ("rmw_cyclonedds_cpp", "back", False),
-    ("rmw_cyclonedds_cpp", "forward", False)]
-UDP_PROFILE = """<?xml version="1.0" encoding="UTF-8"?>
-<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
-<transport_descriptors><transport_descriptor><transport_id>udp</transport_id>
-<type>UDPv4</type></transport_descriptor></transport_descriptors>
-<participant profile_name="udp_only" is_default_profile="true"><rtps>
-<userTransports><transport_id>udp</transport_id></userTransports>
-<useBuiltinTransports>false</useBuiltinTransports></rtps></participant></profiles>
-"""
+RMWS = ("rmw_fastrtps_cpp", "rmw_cyclonedds_cpp")
+CONDITIONS = [(rmw, direction, timers) for rmw in RMWS for direction, timers in (
+    ("none", "helix"), ("back", "helix"), ("forward", "helix"), ("back", "plain"))]
 
 
 def watch_ports(rebuilds, stop):
@@ -61,63 +56,100 @@ def watch_ports(rebuilds, stop):
             if entry.name.startswith("fastrtps_port") and number.isdigit() and int(number) in PORTS:
                 inode = entry.inode()
                 if inodes.get(entry.name, inode) != inode:
-                    rebuilds.append((time.monotonic(), entry.name))
+                    rebuilds.append(time.monotonic())
                 inodes[entry.name] = inode
         time.sleep(0.01)
 
 
-def run(rmw, direction, shared_memory, cpus, tmp):
-    shim, schedule, trace, profile = (
-        tmp / n for n in ("shim.so", "schedule", "published", "udp.xml"))
-    if not shim.exists():
-        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(shim),
-                        str(TEST / "clock_step_shim.c"), "-ldl"], check=True)
+def step_real_clock(schedule, stop):
+    """Carry out the shim's schedule on the system clock of the virtual machine."""
+    done, offset = 0, 0
+    while not stop.is_set():
+        raw = schedule.read_bytes()
+        words = [int.from_bytes(raw[i:i + 8], sys.byteorder, signed=True)
+                 for i in range(0, 8 * 33, 8)]
+        if done < words[0] and time.monotonic_ns() >= words[1 + 2 * done]:
+            target = words[2 + 2 * done]
+            time.clock_settime_ns(
+                time.CLOCK_REALTIME, time.time_ns() + target - offset)
+            done, offset = done + 1, target
+        time.sleep(0.001)
+    time.clock_settime_ns(time.CLOCK_REALTIME, time.time_ns() - offset)
+
+
+def gaps_between(times):
+    points = [0.0, *(t for t in times if 0 <= t <= DURATION), DURATION]
+    return [(b - a, a, b) for a, b in zip(points, points[1:])]
+
+
+def cpu_wait_during(samples, begin, end):
+    """Increase of a cumulative CPU wait over an interval, from (time, wait) samples."""
+    before = [w for t, w in samples if t <= begin] or [samples[0][1]]
+    after = [w for t, w in samples if t >= end] or [samples[-1][1]]
+    return round(after[0] - before[-1], 3)
+
+
+def run(rmw, direction, timers, real_clock, cpus, tmp):
+    shim, schedule, trace = (tmp / n for n in ("shim.so", "schedule", "published"))
     schedule.write_bytes(bytes(4096))
-    pin, isolate = ["taskset", "-c", cpus], []
     env = {**os.environ, "RMW_IMPLEMENTATION": rmw, "ROS_DOMAIN_ID": str(DOMAIN),
-           "ROS_LOCALHOST_ONLY": "1"}
+           "ROS_LOCALHOST_ONLY": "1", "CLOCK_STEPS_FILE": str(schedule),
+           "CLOCK_STEP_TRACE": str(trace)}
     env.pop("CYCLONEDDS_URI", None)
-    if rmw == "rmw_fastrtps_cpp" and not shared_memory:
-        profile.write_text(UDP_PROFILE)
-        env.update(ROS_LOCALHOST_ONLY="0", FASTRTPS_DEFAULT_PROFILES_FILE=str(profile))
-        isolate = ["unshare", "-rn", "sh", "-c",
-                   'ip link set lo up && ip route add 224.0.0.0/4 dev lo && exec "$@"', "sh"]
+    if timers == "plain":
+        env["CLOCK_STEP_PLAIN_TIMERS"] = "1"
+    if not real_clock:
+        if not shim.exists():
+            subprocess.run(["cc", "-shared", "-fPIC", "-o", str(shim),
+                            str(TEST / "clock_step_shim.c"), "-ldl"], check=True)
+        env["LD_PRELOAD"] = str(shim)
     sign = {"none": 0, "back": -1, "forward": 1}[direction]
-    spec = {"schedule": str(schedule), "duration": DURATION, "ready": READY,
+    spec = {"schedule": str(schedule), "duration": DURATION, "ready": ["zero", *BEATS],
             "steps": [(1.0 + 2 * i, sign * 30.0 * (i + 1)) for i in range(STEPS)]}
-    # One shell starts everything, so that all processes share one namespace.
-    # Its hint topic is moved so that nothing releases RECOVER's hold.
-    script = "".join(
-        f'"$0" "$1" node {n}{" -r /helix/recovery_hints:=/clock_step/hints" * (n == NODES[0])}'
-        " >/dev/null 2>&1 &\n" for n in NODES)
-    script += '"$0" "$1" observe "$2"; rc=$?; kill -9 $(jobs -p); exit $rc'
-    env.update(LD_PRELOAD=str(shim), CLOCK_STEPS_FILE=str(schedule), CLOCK_STEP_TRACE=str(trace))
-    preload = env.pop("LD_PRELOAD")
+    pin = ["taskset", "-c", cpus]
     rebuilds, stop = [], threading.Event()
-    threading.Thread(target=watch_ports, args=(rebuilds, stop), daemon=True).start()
-    done = subprocess.run(
-        [*isolate, *pin, "env", f"LD_PRELOAD={preload}", "bash", "-c", script, *SCENARIO,
-         json.dumps(spec)], env=env, capture_output=True, text=True, timeout=120)
-    stop.set()
-    if not done.stdout.strip():  # FastDDS 2.6.12 sometimes crashes; that is a result too
-        return {"observer_crashed": done.stderr.strip().splitlines()[-1:]}
+    helpers = [threading.Thread(target=watch_ports, args=(rebuilds, stop))]
+    if real_clock:
+        helpers.append(threading.Thread(target=step_real_clock, args=(schedule, stop)))
+    # The hint topic is moved so that nothing releases RECOVER's hold.
+    nodes = [subprocess.Popen(
+        [*pin, *SCENARIO, "node", n,
+         *(["-r", "/helix/recovery_hints:=/clock_step/hints"] if n == NODES[0] else [])],
+        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for n in NODES]
+    for h in helpers:
+        h.start()
+    try:
+        done = subprocess.run([*pin, *SCENARIO, "observe", json.dumps(spec)],
+                              env=env, capture_output=True, text=True)
+        crashed = [n for n, p in zip(NODES, nodes) if p.poll() is not None]
+    finally:
+        stop.set()
+        for p in nodes:
+            p.kill()
+            p.wait()
+        for h in helpers:
+            h.join()
+    if not done.stdout.strip():
+        return {"failed": done.stderr.strip().splitlines()[-1:], "crashed": crashed}
     seen = json.loads(done.stdout.strip().splitlines()[-1])
     start = seen["start"]
-    arrivals = [0.0, *seen["zero"], DURATION]
-    published = [float(line.split()[0]) - start for line in trace.read_text().splitlines()]
-    published = [t for t in published if 0 <= t <= DURATION]
-    rebuilt = [t - start for t, _ in rebuilds if t >= start]
-    gaps = [(b - a, sum(a - 0.1 <= t <= b + 0.1 for t in rebuilt))
-            for a, b in zip(arrivals, arrivals[1:]) if b - a > GAP]
+    log = [tuple(map(float, line.split())) for line in trace.read_text().splitlines()]
+    log = [(b - start, w) for b, _, w in log if 0 <= b - start <= DURATION]
+    pause, p0, p1 = max(gaps_between([t for t, _ in log]))
+    delivery = gaps_between(seen.get("zero", []))
+    gap, g0, g1 = max(delivery)
     return {
-        "longest_publish_pause_s": round(max(
-            b - a for a, b in zip(published, published[1:])), 3),
-        "longest_delivery_gap_s": round(max(
-            b - a for a, b in zip(arrivals, arrivals[1:])), 3),
-        f"delivery_gaps_over_{GAP}_s": [round(g, 3) for g, _ in gaps],
-        "of_which_with_a_port_rebuild": sum(n > 0 for _, n in gaps),
-        "port_rebuilds": len(rebuilt), "observer_stalls": len(seen["observer stall"]),
-        "observer_crashed_at_exit": done.returncode != 0}
+        "publish_pause_s": round(pause, 3),
+        "publisher_cpu_wait_in_it_s": cpu_wait_during(log, p0, p1),
+        "delivery_gap_s": round(gap, 3),
+        "publisher_cpu_wait_in_gap_s": cpu_wait_during(log, g0, g1),
+        "observer_cpu_wait_in_gap_s": cpu_wait_during(seen["observer cpu wait"], g0, g1),
+        f"delivery_gaps_over_{GAP}_s": sorted(
+            (round(g, 3) for g, _, _ in delivery if g > GAP), reverse=True),
+        "heartbeat_gap_s": round(max(
+            max(gaps_between(seen.get(b, [])))[0] for b in BEATS), 3),
+        "port_rebuilds": sum(t >= start for t in rebuilds),
+        "crashed": crashed}
 
 
 def main():
@@ -126,29 +158,37 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--cpus", default="3,4")
+    parser.add_argument("--real-clock", action="store_true")
+    parser.add_argument("--code", help="commit to record (default: this checkout's)")
     args = parser.parse_args()
+    if args.real_clock and not VM_MARKER.exists():
+        parser.error("--real-clock steps the system clock and only runs in clock_step_vm.sh")
     results = []
     hogs = [subprocess.Popen(["taskset", "-c", c, sys.executable, "-c", "while True: pass"])
             for c in args.cpus.split(",")[:2]]
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            for rmw, direction, shared_memory in CONDITIONS:
-                runs = [run(rmw, direction, shared_memory, args.cpus, Path(tmp))
+            for rmw, direction, timers in CONDITIONS:
+                runs = [run(rmw, direction, timers, args.real_clock, args.cpus, Path(tmp))
                         for _ in range(args.repeat)]
-                results.append({"rmw": rmw, "steps": direction, "shared_memory": shared_memory,
+                results.append({"rmw": rmw, "steps": direction, "timers": timers,
                                 "steps_per_run": STEPS if direction != "none" else 0, "runs": runs})
-                print(rmw, direction, "shared memory" if shared_memory else "no shared memory",
-                      [tuple(r.values()) for r in runs], flush=True)
+                print(rmw, direction, timers, [tuple(r.values()) for r in runs], flush=True)
     finally:
         for h in hogs:
             h.kill()
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
-                            capture_output=True, text=True).stdout.strip()
+    code = args.code or subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True
+    ).stdout.strip() + " or its child commit"
     Path(args.out).write_text(json.dumps({
-        "kind": "software test; emulated wall-clock steps; no robot",
-        "command": "python3 scripts/clock_step_transport.py --out results/clock_step_transport.json",
-        "code": f"{commit} or its child commit", "load": "2 CPUs shared with 2 busy loops",
-        "conditions": results}, indent=1) + "\n")
+        "kind": "software test, no robot; " + (
+            "real clock_settime() steps in a virtual machine" if args.real_clock
+            else "emulated wall-clock steps"),
+        "command": "scripts/clock_step_vm.sh results/clock_step_transport_vm.json"
+        if args.real_clock else
+        "python3 scripts/clock_step_transport.py --out results/clock_step_transport.json",
+        "code": code, "load": "2 CPUs shared with 2 busy loops",
+        "step_s": 30, "conditions": results}, indent=1) + "\n")
 
 
 if __name__ == "__main__":

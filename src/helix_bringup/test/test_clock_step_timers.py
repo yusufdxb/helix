@@ -8,9 +8,8 @@ Two claims are tested apart:
 - delivery: another process receives them, and what the mux makes of them.
 Neither says that a robot stops: no driver and no robot is involved.
 
-FastDDS runs without shared memory here. With it, a step back stalls delivery
-for up to 1.9 s although RECOVER keeps publishing. That is a FastDDS defect which
-HELIX cannot prevent, see scripts/clock_step_transport.py and docs/STOP_CHAIN.md.
+The steps are emulated. scripts/clock_step_vm.sh runs the same scenario with real
+steps in a virtual machine; docs/STOP_CHAIN.md compares the two.
 
 Two things stalled before. rclpy timers on the node clock did not fire until
 the clock caught up. And CycloneDDS, the robot's RMW, waits with an absolute
@@ -92,11 +91,7 @@ def _run_once(rmw, shim, commands, **scenario):
     schedule.write_bytes(bytes(4096))
     env = {**os.environ, "RMW_IMPLEMENTATION": rmw}
     env.pop("CYCLONEDDS_URI", None)
-    if rmw == "rmw_fastrtps_cpp":
-        env.update(ROS_LOCALHOST_ONLY="0",
-                   FASTRTPS_DEFAULT_PROFILES_FILE=str(HERE / "fastdds_loopback_udp.xml"))
-    else:
-        env["ROS_LOCALHOST_ONLY"] = "1"
+    env["ROS_LOCALHOST_ONLY"] = "1"
     stepped = {**env, "LD_PRELOAD": str(shim), "CLOCK_STEPS_FILE": str(schedule),
                "CLOCK_STEP_TRACE": str(shim.with_name("published"))}
     procs = [

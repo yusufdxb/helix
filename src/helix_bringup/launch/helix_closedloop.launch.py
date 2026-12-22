@@ -25,6 +25,9 @@ Typical operator sequence on live hardware:
 This launcher auto-activates diagnosis by default, but recovery comes up in
 ``unconfigured`` so the operator can gate the actuation path on body-height
 verification. Sense and adapter auto-activate as they always have.
+
+If the recovery node is killed, freezes or restarts during a stop, navigation
+drives the robot again after 0.5 s: nothing else enforces it (docs/STOP_CHAIN.md).
 """
 import os
 

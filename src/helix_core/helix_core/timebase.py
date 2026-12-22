@@ -69,8 +69,8 @@ class SteadyThread:
     def _run(self) -> None:
         due = time.monotonic() + self._period
         while True:
-            # Not Event.wait(): before Python 3.11 its timeout is an absolute
-            # wall-clock deadline. time.sleep() is relative or monotonic.
+            # Not Event.wait(): depending on how Python was built, its timeout
+            # can be a wall-clock deadline. time.sleep() is never one.
             time.sleep(max(0.0, due - time.monotonic()))
             if self._stopped:
                 return

@@ -17,6 +17,7 @@ from collections import defaultdict
 
 import rclpy
 from geometry_msgs.msg import Twist
+from rclpy.clock import Clock, ClockType
 from rclpy.parameter import Parameter
 from std_msgs.msg import Float64MultiArray, String
 
@@ -55,7 +56,33 @@ def trace_publishes(node, path):
     node._pub_cmd.publish = traced
 
 
+class PlainTimer:
+    """An rclpy timer on the steady clock: HELIX's timers before they had threads."""
+
+    def __init__(self, node, period, callback):
+        self._node = node
+        self._timer = node.create_timer(
+            period, callback, clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def cancel(self):
+        self._node.destroy_timer(self._timer)
+
+    stop = cancel
+
+
+def use_plain_timers():
+    """Undo the threads, to show what a clock step does without them."""
+    from helix_core import heartbeat, timebase
+    from helix_recovery import recovery_node
+    for module in (timebase, heartbeat, recovery_node):
+        module.SteadyTimer = PlainTimer
+    recovery_node.SteadyThread = (
+        lambda period, tick, on_error: PlainTimer(tick.__self__, period, tick))
+
+
 def run_node(name, *ros_args):
+    if os.environ.get("CLOCK_STEP_PLAIN_TIMERS"):
+        use_plain_timers()
     rclpy.init(args=["--ros-args", *ros_args])
     node = _node_class(name)()
     if name == "RecoveryNode":
@@ -78,7 +105,19 @@ def write_schedule(path, steps):
         f.write(struct.pack("=q", len(steps)))
 
 
-def watch_own_stalls(stalls):
+def cpu_wait():
+    """Seconds all threads of this process have waited for a CPU so far."""
+    total = 0
+    for tid in os.listdir("/proc/self/task"):
+        try:
+            with open(f"/proc/self/task/{tid}/schedstat") as f:
+                total += int(f.read().split()[1])
+        except OSError:
+            pass  # the thread ended
+    return total / 1e9
+
+
+def watch_own_stalls(stalls, waits, wake):
     """Record when this process was not scheduled. sleep() and monotonic() ignore the steps."""
     last = time.monotonic()
     while True:
@@ -87,6 +126,8 @@ def watch_own_stalls(stalls):
         if now - last > STALL_SEC:
             stalls.append(now)
         last = now
+        waits.append((now, cpu_wait()))
+        wake()  # a step back can freeze the observer's own wait
 
 
 def observe(schedule, steps, duration, ready, fault_at=None, teleop_until=None):
@@ -146,8 +187,9 @@ def observe(schedule, steps, duration, ready, fault_at=None, teleop_until=None):
     spin_until(time.monotonic() + 2.0, lambda: metrics and metrics[0] in seen)
     spin_until(time.monotonic() + 0.23)
     seen.clear()
+    waits, wake = [], node.create_guard_condition(lambda: None).trigger
     threading.Thread(
-        target=watch_own_stalls, args=(seen["observer stall"],), daemon=True).start()
+        target=watch_own_stalls, args=(seen["observer stall"], waits, wake), daemon=True).start()
     start = time.monotonic()
     write_schedule(schedule, [(start + at, offset) for at, offset in steps])
     if fault_at is not None:
@@ -156,7 +198,8 @@ def observe(schedule, steps, duration, ready, fault_at=None, teleop_until=None):
             node_name="injected", fault_type="ANOMALY", severity=2,
             context_keys=["metric_name"], context_values=["rate_hz/utlidar_cloud"]))
     spin_until(start + duration)
-    print(json.dumps({"start": start, **{k: [t - start for t in v] for k, v in seen.items()}}))
+    print(json.dumps({"start": start, "observer cpu wait": [
+        (t - start, w) for t, w in waits], **{k: [t - start for t in v] for k, v in seen.items()}}))
 
 
 if __name__ == "__main__":

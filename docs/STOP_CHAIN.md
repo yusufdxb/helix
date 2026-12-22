@@ -61,50 +61,65 @@ The heartbeat monitor noticed a dead or frozen RECOVER after 1.3 to 1.8 s and
 raised `CRASH`. DIAGNOSE maps that to `LOG_ONLY`. **No component then stops the
 robot, and nav drives it.** This gap was there before and is still open.
 
-The smallest addition that closes it in software has two parts, both needed:
+Two small additions would narrow it. Neither is part of HELIX, and together they
+do not close it:
 
-1. **A liveness lock in `twist_mux`.** RECOVER publishes `false` on a `Bool` lock
+1. **A liveness lock in `twist_mux`**: RECOVER publishes `false` on a `Bool` lock
    topic with a 0.5 s timeout and a priority between nav (50) and HELIX (100).
-   When the messages stop, the lock expires and masks nav. Tried with the
-   unmodified `twist_mux`: nav did not drive after RECOVER was killed, in 6 of 6
-   runs. It is not enabled. The lock also uses the wall clock, so it shares
-   `twist_mux`'s clock-step defect.
+   When the messages stop, the lock masks nav. In a trial with the unmodified
+   `twist_mux`, nav did not drive after RECOVER was killed (6 of 6 runs). But:
+   - after a restart RECOVER publishes again and does not know about the hold, so
+     nav drives again (4 of 4 runs in review);
+   - the stop thread itself would have to feed it, or it shows that the process
+     is alive while no zeros are sent;
+   - it blocks nav whenever RECOVER is inactive, which is the launch default;
+   - it uses the wall clock, like the rest of `twist_mux`.
 2. **A deadman in the last process before the robot**, on a monotonic clock:
-   without a fresh `/cmd_vel` for 0.5 s it sends a stop. It covers the failures
-   that leave `/cmd_vel` silent.
+   without a fresh `/cmd_vel` for 0.5 s it sends a stop. It covers silence only,
+   not nav driving again.
 
-## The 0.52 s gap
+Closing the gap needs a stop that is latched outside RECOVER, close to the
+driver. That is the v3 work on independent stop enforcement
+([#18](https://github.com/yusufdxb/helix/pull/18)).
 
-One test run showed 0.52 s without a zero at the observer. That run kept no
-publisher log, so its own cause cannot be proven afterwards. The same gap was
-then reproduced with logs on both sides
-([`results/clock_step_transport.json`](../results/clock_step_transport.json)):
+## Clock steps
 
-| 45 steps of 30 s in 3 runs | Longest publish pause | Longest delivery gap | Gaps over 0.12 s |
-|---|---|---|---|
-| FastDDS, back | 0.066 s | **1.852 s** | 44 (8 over 0.5 s) |
-| FastDDS, back, shared memory off | 0.066 s | 0.070 s | 0 |
-| FastDDS, forward | 0.061 s | 0.063 s | 0 |
-| CycloneDDS, back | 0.060 s | 0.061 s | 0 |
-| CycloneDDS, forward | 0.163 s | 0.166 s | 1 |
+The same scenario ran with real `clock_settime()` steps in a virtual machine
+([`results/clock_step_transport_vm.json`](../results/clock_step_transport_vm.json))
+and with steps emulated by `clock_step_shim.c`
+([`results/clock_step_transport.json`](../results/clock_step_transport.json)).
+15 steps of 30 s in each 31 s run, 3 runs each, longest gap in the zeros at an
+observer:
 
-- **The gap is in transport.** RECOVER kept publishing and the observer was
-  running. FastDDS replaced its shared-memory ports during all 44 gaps. Without a
-  step back it never did.
-- **The cause is FastDDS's use of the wall clock.** Its source keeps the time of
-  the last port health check, and the deadline of the listener's wait, on the
-  wall clock in shared memory. A step back disturbs both, and a healthy port is
-  taken for dead and replaced.
-- **It is not CPU starvation**, so real-time priority would not fix it.
-- **It is not fixed.** It is a FastDDS defect. CycloneDDS, the robot's RMW, did
-  not show it. With FastDDS, turn shared memory off or never step the clock.
+| | Real steps | Emulated steps |
+|---|---|---|
+| CycloneDDS, back, plain steady timers | **30.0 s in every run** (to the end) | 30.0 s in every run |
+| CycloneDDS, back, HELIX's threads | 0.066 s | 0.057 s |
+| CycloneDDS, forward, HELIX's threads | 0.065 s | 0.054 s |
+| FastDDS, back, plain steady timers | 0.074 s | 0.056 s |
+| FastDDS, back, HELIX's threads | 0.063 s | 0.055 s |
+| FastDDS, forward, HELIX's threads | 0.069 s | 0.055 s |
 
-The steps are emulated for these processes; no real clock was stepped.
+- **The CycloneDDS stall is real.** A step back freezes an idle node until its
+  next message. This is what the stop thread and the timer threads are for.
+- **FastDDS showed no stall**, with shared memory on and 0 port rebuilds. An
+  earlier emulation suggested otherwise. It missed one call,
+  `pthread_mutex_timedlock()`, so FastDDS's locks timed out at once and it
+  rebuilt healthy ports. Conclusions drawn from it are withdrawn.
+- **The 0.52 s gap** seen once in testing came from a run with the same omission,
+  which produces gaps of up to 0.51 s when put back. That is the likely cause. It
+  is not proven, because that run kept no log.
+- The real steps were made in a virtual machine, not on a robot or a Jetson.
 
-CPU starvation is a separate risk on a loaded robot computer. The longest publish
-pause here was 0.163 s, below the 0.5 s after which `twist_mux` drops HELIX.
-Heavier load is untested. Real-time priority or reserved CPUs for RECOVER,
-`twist_mux` and the driver would reduce it; only a deadman bounds it.
+## CPU load
+
+Both results files record how long the publishing thread, and all threads of the
+observer together, waited for a CPU during the longest gap. In the runs with
+HELIX's threads and two busy loops on the same two CPUs, the publishing thread
+waited at most 0.009 s, and its longest pause was 0.064 s. After 0.5 s `twist_mux`
+drops HELIX. Heavier load is untested. Real-time priority or reserved CPUs for
+RECOVER, `twist_mux` and the driver would reduce the risk; only a deadman bounds
+it.
 
 ## Checks on the robot (January)
 
@@ -131,4 +146,5 @@ With the robot on a stand or held safe, an operator at the stop, and StopMove
 ```bash
 python3 scripts/stop_chain_faults.py --out results/stop_chain_faults.json
 python3 scripts/clock_step_transport.py --out results/clock_step_transport.json
+scripts/clock_step_vm.sh results/clock_step_transport_vm.json
 ```

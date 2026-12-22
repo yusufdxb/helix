@@ -35,13 +35,6 @@ on again after 0.5 s. The heartbeat monitor reports the crash, but no component
 acts on it. HELIX also has no control over what the robot's driver does when
 `/cmd_vel` goes silent. See [STOP_CHAIN.md](STOP_CHAIN.md).
 
-## Wall-Clock Steps and FastDDS
-
-With FastDDS's shared memory, which is on by default, a step back can stall
-delivery between processes: up to 1.9 s in software tests, although RECOVER kept
-publishing. CycloneDDS, the robot's RMW, did not show this. See
-[STOP_CHAIN.md](STOP_CHAIN.md).
-
 ## Wall-Clock Steps in twist_mux
 
 `twist_mux` (tested: 4.3.0, Humble) times out its inputs on the node clock,
@@ -66,8 +59,8 @@ metrics arrive, and the heartbeat monitor may then report it as crashed. That
 fault is logged only. CycloneDDS's own threads were not examined, and other
 nodes, including `twist_mux` and the robot's driver, have the same exposure.
 
-These results come from software tests that emulate the kernel's behaviour for
-one process. No clock was stepped on the robot.
+The stall and its fix were confirmed with real clock steps in a virtual machine
+([STOP_CHAIN.md](STOP_CHAIN.md)). No clock was stepped on the robot.
 
 ## No End-to-End Field Deployment
 
