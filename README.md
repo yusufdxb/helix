@@ -8,8 +8,8 @@ Runtime fault monitoring for ROS 2 robots: it detects a fault, decides by fixed 
 **On a Unitree GO2, the whole chain ran on the robot's Jetson for 7 minutes, from detection to the published stop command. Nothing subscribed to that command, so HELIX has not been shown to stop a real robot.**
 
 - **Best hardware evidence:** in that run (23 April 2026, robot idle), 30 fault reports led to 14 decisions, all logged, and 3,064 zero-velocity commands. No fault had been induced, so the 9 stop decisions among them count as false alarms.
-- **Best software evidence:** a held stop keeps being published through 30 s clock steps, with no gap above 0.07 s.
-- **Not proven:** that a stop reaches the motors. **If the recovery node dies during a stop, navigation drives the robot again after about 0.5 s.**
+- **Best software evidence:** faults injected into the stop path show where it breaks. **If the recovery node is killed or frozen during a stop, navigation drives again after about 0.5 s** (12 of 12 runs). If `twist_mux` is killed, its output goes silent.
+- **Not proven:** that a stop reaches the motors.
 
 Do not rely on HELIX to stop a robot.
 
@@ -58,7 +58,7 @@ No robot was involved in any of this.
   - Recovery node killed during a stop: navigation drove again after about 0.5 s, in 6 of 6 runs. Restarting the node did not help, because it does not remember the hold.
   - Recovery node frozen for 3 s: navigation drove until it woke up, in 6 of 6 runs.
   - `twist_mux` killed during a stop: its output went silent. What the GO2's driver does then is unknown.
-- **Clock steps.** With CycloneDDS, the middleware on the robot, setting the clock back 30 s stalls an idle node. With ordinary timers a held stop then went silent for the remaining 30 s, in 3 of 3 runs. HELIX now sends the stop from its own thread on a monotonic clock, and the longest gap was 0.066 s. FastDDS did not stall. These were real clock steps in a virtual machine, not on a robot ([data](results/clock_step_transport_vm.json)).
+- **Clock steps.** With CycloneDDS, the middleware on the robot, setting the clock back 30 s stalls an idle node. With ordinary timers a held stop then went silent for the remaining 30 s, in 3 of 3 runs. HELIX now publishes the stop from its own thread on a monotonic clock, and the longest gap at a receiver was 0.066 s. That covers only the 31 s of each run, in which the clock was stepped again and again. It says nothing about delivery after that. FastDDS did not stall in these runs. The clock steps were real, in a virtual machine, not on a robot ([data](results/clock_step_transport_vm.json)).
 - **Detector.** On recorded GO2 data with 62 synthetic faults of each kind, the shipped settings catch every topic that goes silent but only 1 of 62 sustained 10-sigma shifts: the fault fills the window it is compared with. Other settings catch 60 of 62 and are not yet the default ([analysis](analysis/README.md)).
 
 ## What is open
