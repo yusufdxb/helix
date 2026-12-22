@@ -1,6 +1,8 @@
 """Summarises junit XML files from the graph tests: one CSV row per run label and test.
 
-    python3 tests/graph/results_csv.py LABEL=a.xml LABEL=b.xml OTHER=c.xml > out.csv
+    python3 tests/graph/results_csv.py [--skip=WORD] LABEL=a.xml LABEL=b.xml OTHER=c.xml > out.csv
+
+--skip leaves out tests of the files after it whose name contains WORD; an empty WORD ends that.
 
 Write the XML with `-o junit_family=xunit1`, which keeps the measured times.
 """
@@ -11,9 +13,15 @@ import sys
 import xml.etree.ElementTree as ET
 
 rows = collections.defaultdict(lambda: [0, 0, 0, collections.defaultdict(list)])
+skip_word = ""
 for arg in sys.argv[1:]:
+    if arg.startswith("--skip="):
+        skip_word = arg[7:]
+        continue
     label, path = arg.split("=", 1)
     for case in ET.parse(path).iter("testcase"):
+        if skip_word and skip_word in case.get("name"):
+            continue
         r = rows[label, " ".join(case.get("name").replace("\\n", " ").replace(",", " ").split())]
         if case.find("skipped") is not None:
             r[2] += 1

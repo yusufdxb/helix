@@ -8,13 +8,18 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <linux/futex.h>
+#include <stdarg.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
+#include <sys/timerfd.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -62,39 +67,104 @@ time_t time(time_t *out) {
 
 static int64_t ns(const struct timespec *t) { return (int64_t)t->tv_sec * 1000000000LL + t->tv_nsec; }
 
-/* Next kernel-clock deadline of a sliced wait until the shifted-clock time `abs`; 0 when it has passed. */
-static int slice(const struct timespec *abs, struct timespec *out) {
-  struct timespec now;
-  clock_gettime(CLOCK_REALTIME, &now);
-  int64_t left = ns(abs) - ns(&now);
-  if (left <= 0) return 0;
-  if (left > 10000000LL) left = 10000000LL;
-  const int64_t t = ns(&now) - offset() + left;
-  out->tv_sec = t / 1000000000LL;
-  out->tv_nsec = t % 1000000000LL;
-  return 1;
-}
+/* Waits until the shifted-clock time `abs` in 10 ms slices. `call` is the real wait with the kernel-clock
+ * deadline t and evaluates to 0 or an error number. */
+#define SLICED(abs, call)                                  \
+  struct timespec t;                                       \
+  for (;;) {                                               \
+    struct timespec now;                                   \
+    clock_gettime(CLOCK_REALTIME, &now);                   \
+    int64_t left = ns(abs) - ns(&now);                     \
+    const int last = left <= 0;                            \
+    if (last) left = 0; /* still try once, as the kernel does */ \
+    if (left > 10000000LL) left = 10000000LL;              \
+    const int64_t at = ns(&now) - offset() + left;         \
+    t.tv_sec = at / 1000000000LL;                          \
+    t.tv_nsec = at % 1000000000LL;                         \
+    const int rc = (call);                                 \
+    if (rc != ETIMEDOUT || last) return rc;                \
+  }
 
-int pthread_cond_timedwait(pthread_cond_t *restrict c, pthread_mutex_t *restrict m, const struct timespec *restrict abs) {
-  static int (*real)(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
-  if (!real) real = dlvsym(RTLD_NEXT, "pthread_cond_timedwait", "GLIBC_2.3.2");
+#define REAL(ret, name, ...)          \
+  static ret (*real)(__VA_ARGS__);    \
+  if (!real) real = dlsym(RTLD_NEXT, #name)
+
+typedef const struct timespec TS;
+
+int pthread_cond_timedwait(pthread_cond_t *restrict c, pthread_mutex_t *restrict m, TS *restrict abs) {
+  static int (*real)(pthread_cond_t *, pthread_mutex_t *, TS *);
+  if (!real) real = dlvsym(RTLD_NEXT, "pthread_cond_timedwait", "GLIBC_2.3.2"); /* not the pre-NPTL version */
   if (abs->tv_sec < 1000000000) return real(c, m, abs); /* a condvar on the monotonic clock */
-  struct timespec t;
-  while (slice(abs, &t)) {
-    const int rc = real(c, m, &t);
-    if (rc != ETIMEDOUT) return rc;
-  }
-  return ETIMEDOUT;
+  SLICED(abs, real(c, m, &t))
 }
 
-int sem_timedwait(sem_t *restrict s, const struct timespec *restrict abs) {
-  static int (*real)(sem_t *, const struct timespec *);
-  if (!real) real = dlsym(RTLD_NEXT, "sem_timedwait");
-  struct timespec t;
-  while (slice(abs, &t)) {
-    if (real(s, &t) == 0) return 0;
-    if (errno != ETIMEDOUT) return -1;
-  }
-  errno = ETIMEDOUT;
+int pthread_cond_clockwait(pthread_cond_t *c, pthread_mutex_t *m, clockid_t id, TS *abs) {
+  REAL(int, pthread_cond_clockwait, pthread_cond_t *, pthread_mutex_t *, clockid_t, TS *);
+  if (id != CLOCK_REALTIME) return real(c, m, id, abs);
+  SLICED(abs, real(c, m, id, &t))
+}
+
+int pthread_mutex_timedlock(pthread_mutex_t *restrict m, TS *restrict abs) {
+  REAL(int, pthread_mutex_timedlock, pthread_mutex_t *, TS *);
+  SLICED(abs, real(m, &t))
+}
+
+int pthread_mutex_clocklock(pthread_mutex_t *m, clockid_t id, TS *abs) {
+  REAL(int, pthread_mutex_clocklock, pthread_mutex_t *, clockid_t, TS *);
+  if (id != CLOCK_REALTIME) return real(m, id, abs);
+  SLICED(abs, real(m, id, &t))
+}
+
+static int sem_until(sem_t *s, TS *abs) {
+  REAL(int, sem_timedwait, sem_t *, TS *);
+  SLICED(abs, real(s, &t) == 0 ? 0 : errno)
+}
+
+static int as_errno(int rc) {
+  if (rc == 0) return 0;
+  errno = rc;
   return -1;
+}
+
+int sem_timedwait(sem_t *restrict s, TS *restrict abs) { return as_errno(sem_until(s, abs)); }
+
+int sem_clockwait(sem_t *s, clockid_t id, TS *abs) {
+  REAL(int, sem_clockwait, sem_t *, clockid_t, TS *);
+  return id == CLOCK_REALTIME ? as_errno(sem_until(s, abs)) : real(s, id, abs);
+}
+
+/* The remaining ways to wait for a wall-clock time are not emulated. The middlewares import them, so a use
+ * must end the process rather than quietly run on the unshifted clock. */
+static void unsupported(const char *what) {
+  fprintf(stderr, "clockshim: %s on CLOCK_REALTIME is not emulated\n", what);
+  abort();
+}
+
+int timerfd_settime(int fd, int flags, const struct itimerspec *new, struct itimerspec *old) {
+  REAL(int, timerfd_settime, int, int, const struct itimerspec *, struct itimerspec *);
+  if ((flags & TFD_TIMER_ABSTIME) && new->it_value.tv_sec >= 1000000000) unsupported("timerfd_settime");
+  return real(fd, flags, new, old);
+}
+
+int timer_settime(timer_t id, int flags, const struct itimerspec *restrict new, struct itimerspec *restrict old) {
+  REAL(int, timer_settime, timer_t, int, const struct itimerspec *, struct itimerspec *);
+  if ((flags & TIMER_ABSTIME) && new->it_value.tv_sec >= 1000000000) unsupported("timer_settime");
+  return real(id, flags, new, old);
+}
+
+int clock_nanosleep(clockid_t id, int flags, TS *req, struct timespec *rem) {
+  REAL(int, clock_nanosleep, clockid_t, int, TS *, struct timespec *);
+  if (id == CLOCK_REALTIME && (flags & TIMER_ABSTIME)) unsupported("clock_nanosleep");
+  return real(id, flags, req, rem);
+}
+
+long syscall(long n, ...) {
+  REAL(long, syscall, long, ...);
+  va_list v;
+  va_start(v, n);
+  long a[6];
+  for (int i = 0; i < 6; ++i) a[i] = va_arg(v, long);
+  va_end(v);
+  if (n == SYS_futex && (a[1] & FUTEX_CLOCK_REALTIME) && a[3]) unsupported("futex");
+  return real(n, a[0], a[1], a[2], a[3], a[4], a[5]);
 }

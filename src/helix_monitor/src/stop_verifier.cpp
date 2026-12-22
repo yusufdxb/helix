@@ -27,6 +27,10 @@ void StopVerifier::command(double t) {
   state_ = Verdict::kPending;
 }
 
+void StopVerifier::drop_evidence() {
+  for (auto& b : bufs_) b = Buf{};
+}
+
 void StopVerifier::on_sample(const std::string& stream, const Sample& s) {
   for (std::size_t g = 0; g < groups_.size(); ++g) {
     const auto& G = groups_[g];

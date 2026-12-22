@@ -3,6 +3,7 @@
 Needs helix_monitor_node, so unitree_go and unitree_api in the workspace.
 """
 
+import os
 import signal
 import time
 
@@ -106,6 +107,7 @@ def test_repeated_stopmove_on_a_moving_robot_is_failed(graph):
 
 def test_monitor_restarted_during_a_fault_reports_it(graph):
     """Before: a sensor that was already dead when the monitor (re)started was never reported on a topic."""
+    graph.without_shared_memory()
     m = Mon(graph)
     m.ready()
     m.feeding = False
@@ -148,3 +150,66 @@ def test_runtime_parameter_change_is_refused(graph):
     assert not f.result().result.successful
     m.proc.send_signal(signal.SIGINT)
     m.proc.wait(15)
+
+
+RANGE = CFG + "range low ch=6 lo=-1 hi=1 hold_s=0 clear_s=1.5\n"
+
+
+def test_a_freeze_does_not_clear_a_fault(graph):
+    """The value is good for a moment, then the monitor is frozen past clear_s and the source dies.
+    Before: one queued sample after the resume cleared the fault."""
+    m = Mon(graph, RANGE)
+    m.ready()
+
+    def state():
+        return [f[2] for _, f in m.faults if f[0] == "RANGE"][-1:]
+
+    m.dq = 3.0
+    graph.until(lambda: state() == [2], 15, "the range fault")
+    m.dq = 0.0
+    graph.spin(0.3)  # good, but for less than clear_s
+    os.kill(m.proc.pid, signal.SIGSTOP)
+    graph.spin(1)
+    m.feeding = False
+    graph.spin(2)
+    os.kill(m.proc.pid, signal.SIGCONT)
+    graph.spin(3)
+    assert state() == [2]
+    m.feeding = True
+    graph.until(lambda: state() == [0], 15, "the clear on fresh samples")
+
+
+def test_a_freeze_does_not_verify_a_stop(graph):
+    """The robot is quiet when the monitor freezes with a stop pending, and the source dies."""
+    m = Mon(graph)
+    m.ready()
+    m.request(STOP_MOVE)
+    graph.spin(0.1)
+    os.kill(m.proc.pid, signal.SIGSTOP)
+    graph.spin(0.2)
+    m.feeding = False
+    graph.spin(0.25)
+    os.kill(m.proc.pid, signal.SIGCONT)
+    graph.until(lambda: m.verdicts, 10, "verdict")
+    assert m.verdicts[0][1] == "UNVERIFIED"
+
+
+def test_a_queued_sample_does_not_clear_silence(graph):
+    """The source comes up and dies again while the monitor is frozen. Only the queue has its samples."""
+    m = Mon(graph)
+    m.feeding = False
+
+    def state():
+        return [f[2] for _, f in m.faults if f[:2] == ("SILENT", "lidar_imu")][-1:]
+
+    graph.until(lambda: state() == [2], 30, "the silence alarm")
+    os.kill(m.proc.pid, signal.SIGSTOP)
+    m.feeding = True
+    graph.spin(1)
+    m.feeding = False
+    graph.spin(1)
+    os.kill(m.proc.pid, signal.SIGCONT)
+    graph.spin(3)
+    assert state() == [2]
+    m.feeding = True
+    graph.until(lambda: state() == [0], 15, "the clear on fresh samples")

@@ -490,6 +490,7 @@ def test_use_sim_time(graph, clock, record_property):
 
 def test_healer_paused_does_not_blame_healthy_nodes(graph, record_property):
     """SIGSTOP the healer for 6 s (a stalled host): the lost time is its own, not the nodes'."""
+    graph.without_shared_memory()
     _, stop = watch_modes(graph)
     p = graph.healer(FAST + demo("ctl", "/x", tag=graph.tmp) + demo("cam", "/cam", 30, tag=graph.tmp))
     settle(graph)

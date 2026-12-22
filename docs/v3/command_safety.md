@@ -80,9 +80,9 @@ until there is evidence. A consumer without a timeout keeps the last value, whic
 
 **GO2 (observe-only):** HELIX is not on the stop path. Its failure neither causes nor prevents a stop.
 
-**Proposal, not built:** a deadman in the last process before the robot. It sends zero velocity (on a GO2: StopMove, api 1003) when no
-command arrived for 0.5 s or `/helix/stop` is true or silent. Together with the mux lock that covers every process
-above it. It belongs in the base driver, because a separate process would be one more thing that can die, and it needs the robot to validate.
+**The gap.** Two things here stop short of a robot. The base must stop on silence by itself, and HELIX can neither supply nor see
+that. And a stop outlives a HELIX restart only through the latch file: a timeout alone is not enough, because a restarted HELIX that
+finds everything healthy would release the mux.
 
 ## When something fails
 
@@ -90,7 +90,8 @@ above it. It belongs in the base driver, because a separate process would be one
 |---|---|
 | Healer killed or frozen | the heartbeat ends and the consumer times out; its child processes get SIGTERM |
 | Healer restarted | `STARTING` until the critical nodes are proven; a latched stop stays latched |
-| Healer frozen, then resumed | the lost time is not held against any node; after 2 s or more, outputs get the startup grace again |
+| Healer frozen for over 0.5 s, then resumed | back to `STARTING` with stop asserted from the first heartbeat, until every output has sent a fresh message; the lost time is not held against any node, and after 2 s or more outputs get the startup grace again |
+| Monitor frozen, then resumed | a raised fault needs its full clear time again; a pending stop is judged on new evidence only, or `UNVERIFIED` |
 | Two healers | both assert stop while they see each other |
 | Publishing `/helix/stop` fails or blocks | the consumer times out; another thread reports `heartbeat_stalled` to stderr and the event log |
 | Backup fails to start | `SAFE_STOP` |
@@ -101,6 +102,15 @@ above it. It belongs in the base driver, because a separate process would be one
 | Bad limit (NaN, infinite, out of range, contradictory) | refuses to start |
 | Parameter changed at runtime | refused: all parameters are read-only |
 
+## Queued messages
+
+A process that was frozen finds old messages in its queues. HELIX notices the freeze before it handles them, and for 1 s accepts only
+messages whose source stamp is within 0.2 s of the wall clock (`tests/graph/test_freeze_graph.py`, `test_monitor_graph.py`). A
+publisher on another machine whose clock is off by more than that is ignored for that second.
+
+`twist_mux` has no such check: it stamps queued messages when it handles them. If it was frozen while HELIX died, an old "no stop" can
+open it for up to its 0.5 s timeout after it resumes.
+
 ## Clocks
 
 The healer and the monitor use the steady clock. `use_sim_time` and `/clock` (absent, paused, jumping) change nothing but the
@@ -109,20 +119,20 @@ stamp on `/diagnostics`.
 **A wall-clock step back is still a hazard with Cyclone DDS 0.10**, which the GO2 needs. It waits on wall-clock deadlines, so a waiting
 node sleeps for the length of the step unless a message arrives. HELIX now has a thread that wakes its own executor, so detection
 and the stop heartbeat go on. It cannot wake Cyclone's internal threads or other nodes: finding a restarted node again took about 5 s,
-and with a shorter `startup_grace_s` that ended in `SAFE_STOP`. It reports `clock_step` when this happens. Fast DDS showed no
-such stall. Set the clock before starting the stack, and let NTP slew rather than step.
+and with a shorter `startup_grace_s` that ended in `SAFE_STOP`. It reports `clock_step` when this happens. Fast DDS showed no such stall. Set the clock before starting the stack, and let NTP slew rather than step.
 
-**Fast DDS over shared memory can lose heartbeats after a step back.** The healer kept publishing every 0.1 s, but a receiver whose
-clock stepped too saw a gap of 0.2 to 0.4 s in 4 runs; a longer one was measured elsewhere. A gap over 0.5 s makes a consumer stop. Over
-UDP, and with Cyclone DDS, there was no such gap. A stop raised within 35 ms of the step still closed the mux in 9 of 9 runs.
-A continuous publisher is therefore not evidence of delivery, and delivery is not evidence that anything stopped.
+After a step back that every process sees, the longest gap between heartbeats in a separate receiver was 0.11 s on Fast DDS and 0.60 s
+on Cyclone DDS (30 runs each, usually under 0.15 s). A gap over 0.5 s stops the robot for a moment. On Fast DDS, a stop raised
+10 ms after the step closed the mux in 30 of 30 runs. Publishing, delivery and effect are measured separately: a healer
+that keeps publishing is not evidence of delivery, and delivery is not evidence that anything stopped.
 
 **`twist_mux` 4.3.0 times its inputs and locks with the wall clock.** If HELIX is already dead and the clock then steps back, the
 expired lock counts as fresh and the mux reopens (`test_known_gap_step_back_reopens_a_mux_whose_healer_is_dead`). By the same
 rule an idle high-priority input can mask the others. HELIX cannot fix either.
 
 The step is emulated by a preloaded library that shifts `CLOCK_REALTIME` for the test processes only
-(`tests/graph/clockshim.c`). The real system clock was never stepped.
+(`tests/graph/clockshim.c`). It covers every wall-clock wait the two middlewares import, which `test_clockshim.py` checks, and aborts on
+any it cannot emulate. The real system clock was never stepped.
 
 ## Limits
 
@@ -131,6 +141,10 @@ The step is emulated by a preloaded library that shifts `CLOCK_REALTIME` for the
 - Only `geometry_msgs/Twist` command topics are checked for a stop taking effect. For other types HELIX logs that it cannot check.
 - `startup_grace_s` must cover process start plus DDS discovery on the loaded machine. If it is too short, HELIX restarts healthy
   nodes until the budget runs out and then stops. 2 s was too short on a busy desktop; the default is 5 s.
+- **Fast DDS: a subscriber that was frozen or restarted can stay deaf to a healthy publisher.** Seen rarely, at idle load and with no clock
+  step: after a freeze of the healer it never heard one node again, although a new listener got every message. In 3 of 30 runs a
+  restarted monitor heard nothing for 20 s. The cause is not known. HELIX cannot tell this from a silent node, so it restarts a healthy one,
+  and a restarted healer that hears nothing keeps the stop asserted. Not seen with Cyclone DDS, or in fewer runs with Fast DDS over UDP only.
 - A child process that ignores SIGTERM, or was started through a shell wrapper, can outlive a killed healer.
 - A producer clock that steps back raises the monitor's STAMP alarm until the stamp catches up. This is unchanged from
   v2, whose thresholds are frozen; the other checks keep working.
@@ -143,8 +157,14 @@ colcon test --packages-select helix_healer helix_monitor
 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp python3 -m pytest -q tests/graph --junitxml=results.xml
 ```
 
-The graph tests need `ros-humble-twist-mux` and `gcc`. On Fast DDS the tests use loopback UDP without shared memory,
-because they kill and freeze processes, which leaves files in `/dev/shm`. The two tests about shared memory after a clock step turn
-it back on. With Cyclone DDS the mux does not see the clock step, because a stepped mux can stall closed by itself and
+The graph tests need `ros-humble-twist-mux` and `gcc`. Both middlewares run with their default
+transports, except two tests that freeze or restart a subscriber and then need delivery: on Fast DDS those use loopback UDP
+without shared memory, because of the limit above. With Cyclone DDS the mux does not see the clock step, because a stepped mux can stall closed by itself and
 would hide a missing stop. Each test uses its own loopback-only ROS domain and leaves no process behind. Measured times are
 stored as properties in the XML file.
+
+[results/command_safety.csv](results/command_safety.csv) has 30 runs per test and middleware (software, one desktop, shared with other jobs), built
+with `tests/graph/results_csv.py`. Its five failures: one run collided with another user's ROS domain, and four are the Fast DDS
+limit above; `fastdds_final_two` repeats those two tests as they are now. Those runs predate the freeze fix. `final_cyclone` and `final_fastdds`
+are the code with it: 33 runs of each freeze test and 3 of every other test, no failures. `unmodified_v3_cyclone` is one run of the same tests on commit
+73ca4ce. Tests of interfaces that did not exist there fail for that reason alone.

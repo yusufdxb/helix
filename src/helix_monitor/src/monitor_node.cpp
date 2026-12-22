@@ -70,30 +70,30 @@ class HelixMonitorNode : public rclcpp::Node {
 
     const auto sensor = rclcpp::SensorDataQoS();
     imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
-        "/utlidar/imu", sensor, [this](const sensor_msgs::msg::Imu& m) {
+        "/utlidar/imu", sensor, [this](const sensor_msgs::msg::Imu& m, const rclcpp::MessageInfo& info) {
           s_.stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9;
           // float64 on the wire; rounded to float32 like the offline harness so thresholds transfer exactly.
           auto f = [](double x) { return static_cast<double>(static_cast<float>(x)); };
           s_.v = {f(m.angular_velocity.x), f(m.angular_velocity.y), f(m.angular_velocity.z),
                   f(m.linear_acceleration.x), f(m.linear_acceleration.y), f(m.linear_acceleration.z)};
-          feed("lidar_imu");
+          feed("lidar_imu", info);
         });
     sport_sub_ = create_subscription<unitree_go::msg::SportModeState>(
-        "/sportmodestate", sensor, [this](const unitree_go::msg::SportModeState& m) {
+        "/sportmodestate", sensor, [this](const unitree_go::msg::SportModeState& m, const rclcpp::MessageInfo& info) {
           s_.stamp = m.stamp.sec + m.stamp.nanosec * 1e-9;
           s_.v.clear();
           push_imu(s_.v, m.imu_state);
           for (int i = 0; i < 3; ++i) s_.v.push_back(m.velocity[i]);
           s_.v.push_back(m.yaw_speed);
-          feed("sport");
+          feed("sport", info);
         });
     low_sub_ = create_subscription<unitree_go::msg::LowState>(
-        "/lowstate", sensor, [this](const unitree_go::msg::LowState& m) {
+        "/lowstate", sensor, [this](const unitree_go::msg::LowState& m, const rclcpp::MessageInfo& info) {
           s_.stamp = m.tick * 1e-3;
           s_.v.clear();
           push_imu(s_.v, m.imu_state);
           for (int i = 0; i < 12; ++i) s_.v.push_back(m.motor_state[i].dq);
-          feed("low");
+          feed("low", info);
         });
     if (cfg_->has_stop) {
       req_sub_ = create_subscription<unitree_api::msg::Request>(
@@ -105,7 +105,8 @@ class HelixMonitorNode : public rclcpp::Node {
           });
     }
     timer_ = create_wall_timer(std::chrono::duration<double>(1.0 / tick_hz), [this] { step(now_s()); });
-    t_start_ = now_s();
+    t_start_ = last_raw_ = now_s();
+    max_gap_ = std::max(0.1, 3.0 / tick_hz);
     // Cyclone DDS waits on a wall-clock deadline: after a wall-clock step back a node that receives
     // nothing sleeps until the clock has caught up, which would mute the silence alarms. Wake it.
     wake_ = std::jthread([this, late = std::max(0.1, 3.0 / tick_hz)](std::stop_token st) {
@@ -130,11 +131,36 @@ class HelixMonitorNode : public rclcpp::Node {
  private:
   double now_s() { return clock_.now().seconds(); }
 
-  void feed(const char* stream) {
+  // Monitor time: steady, without the time this process was frozen (SIGSTOP, a stalled host). Otherwise
+  // a freeze would run out the clear time of a raised fault with nothing observed.
+  double awake(double raw) {
+    if (raw - last_raw_ > max_gap_) {
+      paused_ += raw - last_raw_;
+      resumed_ = raw;
+      sv_->drop_evidence();  // the stop deadline still runs on real time, so the verdict fails closed
+    }
+    last_raw_ = raw;
+    return raw - paused_;
+  }
+
+  // For a second after a freeze, a sample counts only if its source stamp shows that it did not wait in
+  // the queue. A wall-clock step can only make this reject samples.
+  bool fresh(const rclcpp::MessageInfo& info, double raw) const {
+    if (raw - resumed_ > 1.0) return true;
+    const auto src = std::chrono::nanoseconds(info.get_rmw_message_info().source_timestamp);
+    const auto age = std::chrono::system_clock::now().time_since_epoch() - src;
+    return src.count() > 0 && std::abs(std::chrono::duration<double>(age).count()) < 0.2;
+  }
+
+  void feed(const char* stream, const rclcpp::MessageInfo& info) {
+    const double raw = now_s();
+    const double t = awake(raw);
+    if (!fresh(info, raw)) return;
     ++seen_[stream];
-    s_.t = now_s();
     ev_.clear();
+    s_.t = t;
     cfg_->monitor.on_sample(stream, s_, ev_);
+    s_.t = raw;
     sv_->on_sample(stream, s_);
     publish(ev_);
   }
@@ -149,11 +175,11 @@ class HelixMonitorNode : public rclcpp::Node {
         if (silent == (silent_.count(st) > 0)) continue;
         if (silent) silent_.insert(st);
         else silent_.erase(st);
-        publish({{t, "silent", st, silent, t - t_start_}});
+        publish({{t - paused_, "silent", st, silent, t - t_start_}});
       }
     }
     ev_.clear();
-    cfg_->monitor.tick(t, ev_);
+    cfg_->monitor.tick(awake(t), ev_);
     publish(ev_);
     helix_monitor::StopResult r;
     if (!sv_->tick(t, r)) return;
@@ -173,7 +199,7 @@ class HelixMonitorNode : public rclcpp::Node {
       f.node_name = get_name();
       f.fault_type = upper(e.check);
       f.severity = e.raised ? 2 : 0;
-      f.timestamp = e.t;
+      f.timestamp = e.t + paused_;
       f.detail = e.check + " on " + e.stream + (e.raised ? " raised" : " cleared");
       f.context_keys = {"stream", "state", "value"};
       f.context_values = {e.stream, e.raised ? "raised" : "cleared", std::to_string(e.value)};
@@ -184,6 +210,7 @@ class HelixMonitorNode : public rclcpp::Node {
 
   rclcpp::Clock clock_;
   double t_start_ = 0.0;
+  double last_raw_ = 0.0, paused_ = 0.0, resumed_ = -1e18, max_gap_ = 0.1;
   std::set<std::string> silent_;
   std::map<std::string, std::size_t> seen_;
   std::unique_ptr<helix_monitor::Config> cfg_;

@@ -127,6 +127,11 @@ double PauseClock::now(double raw) {
   return last_ - paused_;
 }
 
+void PauseClock::set_max_gap(double s) {
+  std::lock_guard lk(mu_);
+  max_gap_ = s;
+}
+
 double PauseClock::paused() const {
   std::lock_guard lk(mu_);
   return paused_;

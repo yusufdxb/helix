@@ -25,7 +25,7 @@ class Mode {
   std::string stop(const std::string& what);
   void degraded(const std::string& what);
   void ready();                   // the critical nodes were all seen working
-  void lost();                    // that evidence is gone (their launcher exited): back to STARTING
+  void lost();                    // that evidence is gone (launcher exited, healer frozen): back to STARTING
   void waiting(std::string who);  // shown while STARTING
 
   std::string text() const;
@@ -52,8 +52,9 @@ class PauseClock {
   explicit PauseClock(double max_gap_s = 0.5) : max_gap_(max_gap_s) {}
   double now(double raw);
   double paused() const;  // total time left out so far
+  void set_max_gap(double s);
  private:
-  const double max_gap_;
+  double max_gap_;
   mutable std::mutex mu_;
   double last_ = 0, paused_ = 0;
 };

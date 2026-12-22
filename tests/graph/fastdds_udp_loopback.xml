@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!-- Loopback UDP only. These tests kill and freeze processes, and with the default transport each one leaves shared
-     memory files and locks in /dev/shm behind, which later tests would share. -->
+<!-- Loopback UDP only, for the tests that call Graph.without_shared_memory(). -->
 <profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <transport_descriptors>
     <transport_descriptor>

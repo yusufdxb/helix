@@ -24,12 +24,7 @@ from rclpy.utilities import get_rmw_implementation_identifier
 
 HERE = Path(__file__).resolve().parent
 _domains = itertools.count(os.getpid())
-if get_rmw_implementation_identifier() == "rmw_fastrtps_cpp":
-    # ROS_LOCALHOST_ONLY would make the rmw add shared memory again; this profile is loopback only by itself.
-    os.environ["ROS_LOCALHOST_ONLY"] = "0"
-    os.environ["FASTRTPS_DEFAULT_PROFILES_FILE"] = str(HERE / "fastdds_udp_loopback.xml")
-else:
-    os.environ["ROS_LOCALHOST_ONLY"] = "1"
+os.environ["ROS_LOCALHOST_ONLY"] = "1"
 
 LATCHED = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
@@ -117,11 +112,17 @@ class Graph:
         self.ex = SingleThreadedExecutor(context=self.ctx)
         self.ex.add_node(self.node)
 
+    def without_shared_memory(self) -> None:
+        """Fast DDS over loopback UDP for the processes started from now on. For tests that freeze or kill a
+        subscriber and then need delivery: see the Fast DDS limit in docs/v3/command_safety.md."""
+        if get_rmw_implementation_identifier() == "rmw_fastrtps_cpp":
+            self.env.update(ROS_LOCALHOST_ONLY="0", FASTRTPS_DEFAULT_PROFILES_FILE=str(HERE / "fastdds_udp_loopback.xml"))
+
     def run(self, argv, name="proc", env=None) -> subprocess.Popen:
         log = open(self.tmp / f"{name}.{len(self.procs)}.log", "w")
         p = subprocess.Popen([str(a) for a in argv], stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                              preexec_fn=die_with_pytest,
-                             env={k: v for k, v in {**self.env, **(env or {})}.items() if v is not None})
+                             env={**self.env, **(env or {})})
         p.log = Path(log.name)
         self.procs.append(p)
         return p
