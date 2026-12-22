@@ -30,10 +30,13 @@ DEATH = 33.0
 END = 60.0
 CYCLONE = os.environ.get("RMW_IMPLEMENTATION") == "rmw_cyclonedds_cpp"
 # (time, HELIX's wall clock offset): during a stall, in the freeze, after it.
-# CycloneDDS stops its own housekeeping for as long as a clock is stepped back.
-# Beyond its 10 s lease, peers then lose each other for seconds, with or without
-# HELIX (scripts/cyclonedds_step_repro.py). So it gets a smaller step back here.
-STEPS = [(3.1, 30.0), (20.0, 25.0 if CYCLONE else -30.0), (24.0, 27.0 if CYCLONE else 2.0)]
+# After a step back of 3 s or more, processes under CycloneDDS can lose each other
+# for seconds, with or without HELIX (scripts/cyclonedds_step_repro.py). HELIX is
+# right to call a source stale then, so CycloneDDS gets a step back of 2 s here.
+STEPS = [(3.1, 30.0), (20.0, 28.0 if CYCLONE else -30.0), (24.0, 30.0 if CYCLONE else 2.0)]
+# Readings of each source before the scenario starts. Before the sources are
+# connected the rate monitor calls them stale, and the detectors have no baseline.
+WARM_UP_READINGS = 12
 SOURCES = {"/utlidar/imu": -100.0, "/utlidar/robot_odom": 100.0}
 
 
@@ -75,9 +78,11 @@ def _observe():
 def _activate(names):
     """Configure and activate nodes by their state."""
     import rclpy
+    from lifecycle_msgs.msg import TransitionEvent
     from lifecycle_msgs.srv import ChangeState, GetState
     rclpy.init()
     node = rclpy.create_node("two_clocks_activator")
+    went_back = []  # configuring -> unconfigured, activating -> inactive: a refusal
 
     def call(kind, name, request):
         """The response, or None if it got lost before discovery was complete."""
@@ -88,6 +93,10 @@ def _activate(names):
         return future.result() if future.done() else None
 
     for name in names:
+        node.create_subscription(
+            TransitionEvent, f"/{name}/transition_event", lambda m, name=name: went_back.append(name)
+            if (m.start_state.id, m.goal_state.id) in ((10, 1), (13, 2)) else None, 10)
+    for name in names:
         for transition, goal in ((1, 2), (3, 3)):  # configure -> inactive, activate -> active
             request = ChangeState.Request()
             request.transition.id = transition
@@ -97,15 +106,19 @@ def _activate(names):
                     break
                 if state is not None:
                     answer = call(ChangeState, f"/{name}/change_state", request)
-                    # Only a lost answer is asked for again, not a refusal.
+                    # Only a lost answer is asked for again, not a refusal. A
+                    # refusal whose answer was lost still shows as an event.
                     assert answer is None or answer.success, f"{name} refused {transition}"
+                    if answer is None:
+                        rclpy.spin_once(node, timeout_sec=0.5)
+                    assert name not in went_back, f"{name} refused {transition}"
             else:
                 raise RuntimeError(f"{name} did not reach state {goal}")
 
 
 @pytest.fixture(scope="module")
 def events(tmp_path_factory):
-    """[(seconds, kind, detail)] since every node was active."""
+    """[(seconds, kind, detail)]; 0 is when every node was active and had real rates."""
     sys.path.insert(0, str(HERE))
     from clock_step_scenario import write_schedule
     tmp = tmp_path_factory.mktemp("two_clocks")
@@ -148,6 +161,7 @@ def events(tmp_path_factory):
         sources = {t: start([sys.executable, __file__, "source", t], [(0.0, offset)])
                    for t, offset in SOURCES.items()}
         activate("rates")
+        _wait_for_rates(tmp / "events")
         zero = time.monotonic()
         for i in range(len(helix)):
             write_schedule(tmp / f"schedule{i}", [(zero + at, off) for at, off in STEPS])
@@ -175,6 +189,19 @@ def events(tmp_path_factory):
     return seen
 
 
+def _wait_for_rates(events):
+    deadline = time.monotonic() + 40.0
+    while time.monotonic() < deadline:
+        rows = [json.loads(line) for line in events.read_text().splitlines(keepends=True)
+                if line.endswith("\n")]
+        finite = [kind for _, kind, value in rows if kind.startswith("rate_hz/") and value != "nan"]
+        if all(finite.count("rate_hz/" + topic[1:].replace("/", "_")) >= WARM_UP_READINGS
+               for topic in SOURCES):
+            return
+        time.sleep(0.2)
+    pytest.fail("the rate monitor never saw both sources")
+
+
 def _stalls():
     at = STALL_EVERY
     while at < END - 1.0:
@@ -184,7 +211,7 @@ def _stalls():
 
 
 def test_healthy_sources_cause_no_stop(events):
-    assert [e for e in events if e[1] == "STOP_AND_HOLD" and e[0] < DEATH] == []
+    assert [e for e in events if e[1] == "STOP_AND_HOLD" and 0.0 <= e[0] < DEATH] == []
 
 
 def test_a_dying_source_causes_a_stop_despite_the_stalls(events):

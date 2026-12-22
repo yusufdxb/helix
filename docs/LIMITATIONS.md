@@ -45,6 +45,13 @@ but gaps remain:
   a 9 s freeze under CycloneDDS never arrived, and the robot was not held. DIAGNOSE
   repeats the STOP while a fault goes on, but a single one, from a critical log
   line, is not repeated.
+- **A lost RESUME holds the robot.** DIAGNOSE sends it once. If RECOVER is frozen for
+  long enough to lose it, the robot is held until the next STOP and RESUME.
+- **Freezing only the rate monitor can release a stop.** In a test, it was frozen for
+  4 s while a sensor was dead. DIAGNOSE then saw no fault for 3 s and took that for
+  the all-clear. It does not ask whether the monitors are running.
+- A detector delays a fault after a stall if samples come only once a second, as
+  `/diagnostics` does: to 5 to 7 s instead of 2.
 - After about 10 s, the DDS lease, other processes drop the frozen one. Its first
   messages after the resume, including `not_running`, can be lost.
 - While pauses keep coming, no rate is known, so a source that slows down goes

@@ -19,6 +19,7 @@ import rclpy
 from ament_index_python.packages import get_package_prefix
 from diagnostic_msgs.msg import DiagnosticArray
 from geometry_msgs.msg import PoseStamped, Twist
+from lifecycle_msgs.msg import TransitionEvent
 from lifecycle_msgs.srv import ChangeState, GetState
 from nav_msgs.msg import Odometry
 from rclpy.context import Context
@@ -46,6 +47,9 @@ NODES = {
               ["topics:=[/utlidar/imu,/utlidar/robot_odom]"]),
     "pose": ("helix_adapter", "helix_pose_drift_monitor", []),
 }
+# (start, goal) of a transition that fails: configuring -> unconfigured, and
+# activating -> inactive.
+REFUSALS = {(10, 1), (13, 2)}
 DETECTORS = ["detector", "detector_cpp"]
 
 
@@ -131,7 +135,7 @@ def _run(logs):
     executor = SingleThreadedExecutor(context=context)
     executor.add_node(observer)
     records = defaultdict(list)
-    procs, clients, files = {}, {}, {}
+    procs, clients, files, went_back = {}, {}, {}, []
 
     def spin_until(end, done=lambda: False):
         while time.monotonic() < end and not done():
@@ -150,6 +154,10 @@ def _run(logs):
                 stdout=files[tag], stderr=subprocess.STDOUT)
             clients[tag] = (observer.create_client(ChangeState, f"/{tag}/change_state"),
                             observer.create_client(GetState, f"/{tag}/get_state"))
+            observer.create_subscription(
+                TransitionEvent, f"/{tag}/transition_event",
+                lambda m, tag=tag: went_back.append(tag)
+                if (m.start_state.id, m.goal_state.id) in REFUSALS else None, 10)
             for name in OBSERVED[tag]:
                 observer.create_subscription(
                     OUTPUTS[name], topic(tag, name),
@@ -171,8 +179,11 @@ def _run(logs):
                         break
                     if state is not None:
                         answer = call(change, request)
-                        # Only a lost answer is asked for again, not a refusal.
+                        # Only a lost answer is asked for again, not a refusal. A
+                        # refusal whose answer was lost still shows as an event.
                         assert answer is None or answer.success, f"{tag} refused {transition}"
+                        spin_until(time.monotonic() + (0.5 if answer is None else 0.0))
+                        assert tag not in went_back, f"{tag} refused {transition}"
                 else:
                     pytest.fail(f"{tag} did not reach state {goal}")
         inputs = _inputs()
