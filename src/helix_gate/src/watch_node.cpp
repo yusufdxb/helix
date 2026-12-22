@@ -16,7 +16,7 @@ int main(int argc, char** argv) try {
   const SingleInstance only("watch" + output);
 
   Output out(*n, type, output);
-  auto state = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(5).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
+  auto state = n->create_subscription<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(1).best_effort(), [](helix_msgs::msg::GateState::ConstSharedPtr) {});
   auto beat = n->create_publisher<helix_msgs::msg::GateWatch>("/helix_gate/watch", rclcpp::QoS(5).reliable());
   Watch w(boot_ns(), static_cast<Ns>(timeout * 1e9));
   StopBurst burst;

@@ -41,9 +41,10 @@ int main(int argc, char** argv) try {
   Gate gate(c, epoch, boot_ns());
   Output out(*n, type, output);
   // Best effort: a lost command must not be sent again later. It also matches every kind of publisher.
-  auto cmd = n->create_subscription<Twist>(input, rclcpp::QoS(5).best_effort(), [](Twist::ConstSharedPtr) {});
+  auto cmd = n->create_subscription<Twist>(input, rclcpp::QoS(1).best_effort(), [](Twist::ConstSharedPtr) {});
+  // Deeper than 1 on purpose: a "stop" must not be overwritten by a later "no stop" before it was read.
   auto sup = n->create_subscription<std_msgs::msg::Bool>("/helix/stop", rclcpp::QoS(10).reliable(), [](std_msgs::msg::Bool::ConstSharedPtr) {});
-  auto wat = n->create_subscription<helix_msgs::msg::GateWatch>("/helix_gate/watch", rclcpp::QoS(5).best_effort(), [](helix_msgs::msg::GateWatch::ConstSharedPtr) {});
+  auto wat = n->create_subscription<helix_msgs::msg::GateWatch>("/helix_gate/watch", rclcpp::QoS(1).best_effort(), [](helix_msgs::msg::GateWatch::ConstSharedPtr) {});
   auto state = n->create_publisher<helix_msgs::msg::GateState>("/helix_gate/state", rclcpp::QoS(5).reliable());
   using Release = helix_msgs::srv::ReleaseStop;
   using Trigger = std_srvs::srv::Trigger;
@@ -52,9 +53,9 @@ int main(int argc, char** argv) try {
   if (driver_node.empty())
     RCLCPP_WARN(n->get_logger(), "driver_node is not set: a restarted driver will not be noticed");
 
-  uint64_t stops = 0, seq = 0, driver_id = 0;
+  uint64_t stops = 0, seq = 0, driver_id = 0, old = 0, old_shown = 0;
   size_t receivers = 0;
-  Ns next_state = 0, next_graph = 0, unknown_since = -1;
+  Ns next_warning = 0, next_state = 0, next_graph = 0, unknown_since = -1;
   bool known = false;  // every reader of the output has a name
   std::string shown;
   StopBurst burst;
@@ -64,7 +65,9 @@ int main(int argc, char** argv) try {
     gate.tick(boot_ns());
 
     // Everything that can stop goes before the commands.
-    for (std_msgs::msg::Bool m; sup->take(m, info);) gate.supervisor(boot_ns(), source_of(info), m.data);
+    for (std_msgs::msg::Bool m; sup->take(m, info);)
+      if (m.data || recent(age_of(info), c.supervisor_timeout)) gate.supervisor(boot_ns(), source_of(info), m.data);
+      else ++old;
     for (helix_msgs::msg::GateWatch m; wat->take(m, info);) gate.watch(boot_ns(), m.boot_ns, m.fired);
     rmw_request_id_t id;
     for (Trigger::Request q; stop->take_request(q, id);) {
@@ -115,6 +118,10 @@ int main(int argc, char** argv) try {
     Twist last;
     bool pass = false;
     for (Twist m; cmd->take(m, info);) {
+      if (!recent(age_of(info), c.command_timeout)) {
+        ++old;
+        continue;
+      }
       const double v[] = {m.linear.x, m.linear.y, m.linear.z, m.angular.x, m.angular.y, m.angular.z};
       const bool finite = std::all_of(std::begin(v), std::end(v), [](double d) { return std::isfinite(d); });
       const bool neutral = m.linear.x == 0 && m.linear.y == 0 && m.angular.z == 0;
@@ -134,6 +141,12 @@ int main(int argc, char** argv) try {
       if (causes.empty()) RCLCPP_INFO(n->get_logger(), "released");
       else RCLCPP_ERROR(n->get_logger(), "STOP LATCHED: %s", causes.c_str());
       shown = causes, next_state = 0;
+    }
+    if (old > old_shown && boot_ns() >= next_warning) {
+      next_warning = boot_ns() + 5000 * kMs;
+      RCLCPP_WARN(n->get_logger(), "%lu messages ignored: sent too long ago, or by a computer with another clock",
+                  static_cast<unsigned long>(old - old_shown));
+      old_shown = old;
     }
     if (const Ns now = boot_ns(); now >= next_state) {
       next_state = now + 50 * kMs;

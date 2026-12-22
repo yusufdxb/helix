@@ -114,6 +114,22 @@ CASES = {
     "cruise, second gate": case("cruise", [(FAULT, "start", "gate2")], "keeps", arms=G),
     "cruise, watcher killed": case("cruise", kill("watch"), "never", BY_WATCH, arms=G),
     "cruise, watcher frozen 2 s": case("cruise", freeze("watch"), "never", BY_WATCH, arms=G),
+    # Frozen for longer than every timeout, with messages waiting, while their senders die. On waking all of them look new.
+    "cruise, mux frozen, nav dies meanwhile": case(
+        "cruise", [*freeze("mux"), (FAULT + 1, "kill", "nav")], "never", BY_COMMAND),
+    "cruise, driver frozen, nav dies meanwhile": case(
+        "cruise", [*freeze("driver"), (FAULT + 0.1, "kill", "nav")], "never", BY_STOP, hazard=RESTORE),
+    "cruise, gate frozen, nav and supervisor die meanwhile": case(
+        "cruise", [*freeze("gate"), (FAULT + 1, "kill", "nav"), (FAULT + 1, "kill", "sup")], "never", BY_GATE, arms=G),
+    "cruise, watcher frozen, gate dies meanwhile": case(  # both are down until the watcher wakes
+        "cruise", [*freeze("watch"), (FAULT + 0.1, "kill", "gate")], "never", BY_GATE, hazard=RESTORE, arms=G),
+    "cruise, gate, watcher and supervisor frozen": case(
+        "cruise", [*freeze("gate"), *freeze("watch"), *freeze("sup")], "never", BY_STOP, hazard=RESTORE, arms=G),
+    "cruise, gate, watcher and supervisor frozen, nav and supervisor die meanwhile": case(
+        "cruise", [*freeze("gate"), *freeze("watch"), (FAULT, "freeze", "sup"), (FAULT + 1, "kill", "nav"), (FAULT + 1, "kill", "sup")],
+        "never", BY_STOP, hazard=RESTORE, arms=G),
+    "stop, gate, watcher and supervisor frozen, supervisor dies meanwhile": case(
+        "stop", [*freeze("gate"), *freeze("watch"), (FAULT, "freeze", "sup"), (FAULT + 1, "kill", "sup")], "never", BY_STOP, arms=G),
     "cruise, driver restarted": case("cruise", restart("driver"), "never", 2.0, hazard=RESTORE),
     # Clocks, delivery, CPU.
     "cruise, clock 30 s back": case("cruise", steps(-30), "fresh", transports=BOTH),

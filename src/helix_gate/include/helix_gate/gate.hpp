@@ -31,6 +31,11 @@ struct Config {
   void validate() const;
 };
 
+// Whether a message is young enough to act on, from its age since it was SENT. Both times are read from the same wall
+// clock, so a step of that clock only spoils the messages that were under way at that moment.
+// A negative age means that the clocks do not agree: not usable either.
+constexpr bool recent(Ns age, Ns limit) { return age >= -20 * kMs && age <= limit; }
+
 enum Cause : uint32_t {
   kStart = 1u << 0,              // this gate process has not been released yet
   kSupervisorStop = 1u << 1,     // the supervisor asks for a stop

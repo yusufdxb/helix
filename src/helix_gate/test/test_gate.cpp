@@ -143,6 +143,28 @@ TEST(Gate, OwnFreezeLatchesBeforeAnythingThatWaitedIsRead) {
   w.expect_shut(kPaused);
 }
 
+// Woken after a freeze, a process finds messages that look new. If their senders died meanwhile, nothing may follow.
+TEST(Gate, FreezeWithFullQueuesAndDeadSourcesCannotBeReleased) {
+  World w;
+  w.arm();
+  w.now += 2000 * kMs;
+  for (int i = 0; i < 10; ++i) {
+    w.g.supervisor(w.now, 1, false);
+    EXPECT_FALSE(w.g.command(w.now, 10, true, false));
+  }
+  EXPECT_TRUE(w.g.causes() & kPaused);
+  w.sup = w.nav = false;
+  w.expect_shut(kPaused);
+  EXPECT_NE(w.release().find("supervisor_lost"), std::string::npos);
+}
+
+TEST(Recent, AgeSinceSending) {
+  EXPECT_TRUE(recent(0, 300 * kMs));
+  EXPECT_TRUE(recent(300 * kMs, 300 * kMs));
+  EXPECT_FALSE(recent(301 * kMs, 300 * kMs));
+  EXPECT_FALSE(recent(-30'000 * kMs, 300 * kMs));
+}
+
 TEST(Gate, TwoCommandSourcesLatch) {
   World w;
   w.arm();
@@ -301,6 +323,17 @@ TEST(Watch, OldStateDoesNotKeepItQuiet) {
   Watch w(0);
   w.gate(10 * kMs, 10 * kMs, false);
   for (Ns now = 20 * kMs; now < 1000 * kMs; now += 10 * kMs) w.gate(now, 10 * kMs, false), w.tick(now);
+  EXPECT_TRUE(w.fired());
+}
+
+TEST(Watch, WokenWithOldStateInItsQueueItFires) {
+  Watch w(0);
+  Ns now = 0;
+  for (; now < 1000 * kMs; now += 10 * kMs) w.gate(now, now, false), w.tick(now);
+  const Ns sent = now;
+  now += 2000 * kMs;
+  w.gate(now, sent, false);  // what waited
+  for (const Ns end = now + 100 * kMs; now < end; now += 10 * kMs) w.tick(now);
   EXPECT_TRUE(w.fired());
 }
 

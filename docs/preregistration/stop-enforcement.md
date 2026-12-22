@@ -42,3 +42,15 @@ its finished runs of the `gate` arm in covered cases had met the criteria, so wh
 - **The gate was changed** after one result: a restarted driver could receive motion for up to 0.15 s, until the ROS graph had named it. The gate now sends nothing
   while a reader of its output has no name.
 - 3 runs per cell instead of 5, because there are more cases and the machine is shared.
+
+## Third version, before the runs that are reported
+
+The second comparison is complete: 1017 runs at commit `5029fd9`, results in commit `ad4c30c`. 374 of the 375 covered runs of the `gate` arm met the criteria, none had
+unintended motion. In the one that did not, the release tool did not find the gate. It is superseded, not discarded, because the gate and the
+release tool changed after it. Everything is run again, for all arms, with unchanged limits.
+- **Frozen processes with waiting messages.** A defect found in another project: a process that wakes from a freeze handles the messages that waited for it before it looks at
+  its timeouts, so old commands and heartbeats look new. The gate already latched on its own freeze. Seven cases were added in which gate, watcher, supervisor, mux and driver are frozen
+  for longer than every timeout while the senders die. The gate now also ignores commands and "no stop" messages by the time at which they were *sent*,
+  and its queues have depth 1, except for the stop signal.
+- **The release tool** starts a new participant when it finds no gate.
+- All new cases of the `gate` arm were tried once or twice to debug them, and passed.

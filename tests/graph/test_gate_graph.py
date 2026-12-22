@@ -31,7 +31,10 @@ FAULTS = ["stop, supervisor killed", "stop, supervisor restarted, forgot the sto
           "cruise, nav killed, 50 old commands at once", "cruise, mux killed, then a stop", "cruise, supervisor restarted",
           "cruise, gate killed", "cruise, gate frozen 2 s", "cruise, watcher killed", "cruise, driver restarted",
           "cruise, everything frozen 1 s", "stop, supervisor and gate restarted, stop forgotten", "cruise, supervisor goes inactive",
-          "cruise, commands kept back, nav killed, then delivered", "stop, stop signal lost on the way"]
+          "cruise, commands kept back, nav killed, then delivered", "stop, stop signal lost on the way",
+          "cruise, gate frozen, nav and supervisor die meanwhile", "cruise, watcher frozen, gate dies meanwhile",
+          "cruise, gate, watcher and supervisor frozen", "cruise, gate, watcher and supervisor frozen, nav and supervisor die meanwhile",
+          "stop, gate, watcher and supervisor frozen, supervisor dies meanwhile"]
 
 
 @pytest.mark.parametrize("name", FAULTS)
@@ -145,6 +148,25 @@ def test_operator_stop_latches_and_the_release_tool_reports(graph):
     r = release(graph)
     assert r.returncode == 1 and "still commands motion" in r.stdout
     nav.kill()
+
+
+def test_commands_that_were_sent_long_ago_are_ignored(graph, wall_clock):
+    """They arrive now, at the normal rate. Only the time at which they were sent, 10 s ago, tells them from new ones."""
+    out, rec = graph.watch("/cmd_vel", Twist, 10, lambda m: m.linear.x), states(graph)
+    g = gate(graph)
+    gate(graph, name="helix_gate_watch")
+    standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
+    ready(graph, rec)
+    assert release(graph).returncode == 0
+    wall_clock.step(-10)
+    old = standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "old.txt", env={"VX_NOW": "1", **wall_clock.env})
+    graph.until(lambda: "ignored" in g.log.read_text(), 20, "the warning")
+    graph.spin(1)
+    assert all(v == 0 for _, v in out)
+    old.kill()
+    old.wait()
+    standin(graph, "nav", "/cmd_vel_in", "0.3", graph.tmp / "nav.txt", env={"VX_NOW": "1"})
+    graph.until(lambda: any(v == 0.3 for _, v in out), 20, "motion from commands sent now")
 
 
 def test_unitree_output_sends_move_and_stopmove_only(graph):
