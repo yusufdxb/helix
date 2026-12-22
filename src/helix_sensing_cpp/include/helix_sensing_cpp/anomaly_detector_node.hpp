@@ -37,7 +37,6 @@
 #include "std_msgs/msg/float64_multi_array.hpp"
 
 #include "helix_sensing_cpp/heartbeat.hpp"
-#include "helix_sensing_cpp/message_clock.hpp"
 #include "helix_sensing_cpp/rolling_stats.hpp"
 
 namespace helix_sensing_cpp
@@ -68,23 +67,21 @@ private:
     int consecutive = 0;
     double last_emit_time = 0.0;  // monotonic seconds, 0.0 == never
     double anomaly_start_time = 0.0;  // monotonic seconds, 0.0 == not active
+    double last_sample_time = 0.0;  // since a pause, 0.0 == none
     explicit MetricState(std::size_t win)
     : stats(win) {}
   };
 
-  void on_diagnostics(
-    const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg, const rclcpp::MessageInfo & info);
-  void on_metric(
-    const std_msgs::msg::Float64MultiArray::SharedPtr msg, const rclcpp::MessageInfo & info);
+  void on_diagnostics(const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg);
+  void on_metric(const std_msgs::msg::Float64MultiArray::SharedPtr msg);
 
-  // ``mono_now``: monotonic time of the sample, i.e. when it was sent.
-  void process_sample(const std::string & metric_name, double value, double mono_now);
+  void process_sample(const std::string & metric_name, double value);
 
-  // Notices that this process was frozen, and reports it if that lasted
-  // longer than min_anomaly_duration_s.
+  // Call often and before handling a message. A gap means that this process was
+  // frozen. That time does not make an anomaly longer.
+  // Reported as a fault if it lasted longer than min_anomaly_duration_s. Mirrors
+  // spin() and AnomalyDetector.on_resumed() in Python; keep them in step.
   void note_alive();
-
-  double sent_at(MessageClock & clock, const rclcpp::MessageInfo & info);
 
   void emit_anomaly_fault(
     const std::string & metric_name,
@@ -128,9 +125,8 @@ private:
   // its Heartbeat in __init__), started/stopped by the activate transitions.
   std::unique_ptr<Heartbeat> heartbeat_;
 
-  // One per subscription: each publisher may have its own clock offset.
-  MessageClock diagnostics_clock_;
-  MessageClock metrics_clock_;
+  double alive_at_ = 0.0;    // monotonic seconds
+  double settled_at_ = 0.0;  // before it, a sample may date from before a pause
   rclcpp::TimerBase::SharedPtr alive_timer_;
 
   rclcpp::Clock system_clock_{RCL_SYSTEM_TIME};

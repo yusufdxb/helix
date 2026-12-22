@@ -182,17 +182,36 @@ replayed at normal speed to reproduce live behaviour: replayed several times
 faster, faults arrive less often than the clear window expects, and DIAGNOSE
 alternates between STOP and RESUME during a live fault.
 
-### A frozen node judges queued messages by when they were sent
+### After a freeze, a node does not trust its queue
 
 A process that was frozen (SIGSTOP, a starved CPU) handles its message queue at
-once when it runs again. By callback time, every message looks fresh and
-simultaneous. HELIX's nodes detect the pause and use the middleware's send time
-instead (`spin()` and `sent_at()` in `helix_core/timebase.py`,
-`message_clock.hpp` in C++). That is wall time, so a constant offset is removed
-and the result is kept within the pause: neither a clock step nor another
-computer's clock can move it further. DIAGNOSE does not count frozen time as
-free of faults. A node that was frozen for longer than its timeout logs an error
-and raises a `NETWORK` fault, `not_running`.
+once when it runs again, and nothing tells how old those messages are. HELIX's
+Python nodes and the C++ detector notice a pause of more than 0.25 s before they
+handle anything queued (`spin()` in `helix_core/timebase.py`, `note_alive()` in
+C++). For 3.5 s after it (`SETTLE_SEC`):
+
+- RECOVER accepts every STOP whatever the cooldown. It defers a RESUME until the
+  end and drops it if a STOP follows, so a queued stop cannot be lost.
+- DIAGNOSE restarts its clear window.
+- The detectors do not count frozen time as part of an anomaly.
+- The rate monitor publishes nothing until it has seen a full new window. The pose
+  monitor waits for new poses. Silence is still reported as stale.
+- The heartbeat monitor shows nodes as unknown, and calls one crashed only after
+  3.5 s of silence.
+
+A node frozen for longer than its timeout logs an error and raises a `NETWORK`
+fault, `not_running`.
+
+**Why not the messages' send times?** A first version used them. They would tell
+at once that a queued message is old, which saves 2 to 5 s in reporting a dead
+source. But they are wall time, often another computer's, and the offset between
+two clocks is unknown at first and changes with every step. In
+`test_two_clocks.py` (sources 100 s behind and ahead, stalls, clock steps) that
+version sent 40 to 44 STOP hints for healthy sources; this one sends none
+([`results/two_clocks_comparison.json`](results/two_clocks_comparison.json)). The
+price is a longer hold after a freeze, and with pauses that keep coming, a hold
+that lasts until they stop. What would justify going back: synchronised clocks
+that are themselves monitored.
 
 ## Hardware Validation Boundary
 

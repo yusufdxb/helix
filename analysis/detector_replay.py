@@ -137,6 +137,7 @@ class ShippedShim:
         self._consecutive: Dict[str, int] = {}
         self._anomaly_start: Dict[str, float] = {}
         self._data_lock = _NullLock()
+        self._settled_at = -math.inf  # a replay is never frozen
         self.emitted: List[dict] = []
         # The shipped source calls ``time.monotonic()``; give it a module-like
         # object whose monotonic() is our replay clock.

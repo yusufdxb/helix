@@ -6,10 +6,8 @@
 
 #include "helix_sensing_cpp/anomaly_detector_node.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdint>
 #include <cstdlib>
 #include <memory>
 #include <sstream>
@@ -60,6 +58,11 @@ std::string round_to_string(double value, int digits)
   return s;
 }
 
+// Same values as in helix_core: timebase.py and anomaly_detector.py.
+constexpr double kPauseSec = 0.25;
+constexpr double kSettleSec = 3.5;
+constexpr double kMaxSampleGapSec = 1.0;
+
 }  // namespace
 
 AnomalyDetectorNode::AnomalyDetectorNode(const rclcpp::NodeOptions & options)
@@ -96,15 +99,11 @@ AnomalyDetectorNode::on_configure(const rclcpp_lifecycle::State &)
 
   diagnostics_sub_ = create_subscription<diagnostic_msgs::msg::DiagnosticArray>(
     "/diagnostics", rclcpp::QoS(10).reliable(),
-    std::bind(
-      &AnomalyDetectorNode::on_diagnostics, this, std::placeholders::_1,
-      std::placeholders::_2));
+    std::bind(&AnomalyDetectorNode::on_diagnostics, this, std::placeholders::_1));
 
   metrics_sub_ = create_subscription<std_msgs::msg::Float64MultiArray>(
     "/helix/metrics", rclcpp::QoS(100).reliable(),
-    std::bind(
-      &AnomalyDetectorNode::on_metric, this, std::placeholders::_1,
-      std::placeholders::_2));
+    std::bind(&AnomalyDetectorNode::on_metric, this, std::placeholders::_1));
 
   RCLCPP_INFO(
     get_logger(),
@@ -120,7 +119,7 @@ AnomalyDetectorNode::on_activate(const rclcpp_lifecycle::State & state)
 {
   LifecycleNode::on_activate(state);
   heartbeat_->start();
-  metrics_clock_ = diagnostics_clock_ = MessageClock();
+  alive_at_ = steady_time_now();
   alive_timer_ = create_wall_timer(std::chrono::milliseconds(50), [this]() {note_alive();});
   RCLCPP_INFO(
     get_logger(),
@@ -159,10 +158,9 @@ AnomalyDetectorNode::on_shutdown(const rclcpp_lifecycle::State & s)
 }
 
 void AnomalyDetectorNode::on_diagnostics(
-  const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg, const rclcpp::MessageInfo & info)
+  const diagnostic_msgs::msg::DiagnosticArray::SharedPtr msg)
 {
   note_alive();
-  const double sent = sent_at(diagnostics_clock_, info);
   for (const auto & status : msg->status) {
     for (const auto & kv : status.values) {
       // Mirror Python's float(kv.value); skip on parse failure.
@@ -174,7 +172,7 @@ void AnomalyDetectorNode::on_diagnostics(
           continue;
         }
         std::string metric_name = status.name + "/" + kv.key;
-        process_sample(metric_name, v, sent);
+        process_sample(metric_name, v);
       } catch (const std::invalid_argument &) {
         continue;
       } catch (const std::out_of_range &) {
@@ -185,10 +183,9 @@ void AnomalyDetectorNode::on_diagnostics(
 }
 
 void AnomalyDetectorNode::on_metric(
-  const std_msgs::msg::Float64MultiArray::SharedPtr msg, const rclcpp::MessageInfo & info)
+  const std_msgs::msg::Float64MultiArray::SharedPtr msg)
 {
   note_alive();
-  const double sent = sent_at(metrics_clock_, info);
   if (msg->layout.dim.empty()) {
     RCLCPP_WARN(
       get_logger(),
@@ -200,7 +197,7 @@ void AnomalyDetectorNode::on_metric(
     return;
   }
   for (double v : msg->data) {
-    process_sample(metric_name, v, sent);
+    process_sample(metric_name, v);
   }
 }
 
@@ -210,8 +207,22 @@ void AnomalyDetectorNode::note_alive()
     return;  // inactive: nothing calls this regularly
   }
   const double now = steady_time_now();
-  const double pause = std::max(metrics_clock_.alive(now), diagnostics_clock_.alive(now));
-  if (pause <= std::max(min_anomaly_duration_s_, MessageClock::kPauseSec)) {
+  const double pause = now - alive_at_;
+  alive_at_ = now;
+  if (pause <= kPauseSec) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    settled_at_ = now + kSettleSec;
+    for (auto & [name, state] : metrics_) {
+      if (state.anomaly_start_time > 0.0) {
+        state.anomaly_start_time += pause;
+      }
+      state.last_sample_time = 0.0;
+    }
+  }
+  if (pause <= min_anomaly_duration_s_) {
     return;
   }
   RCLCPP_ERROR(
@@ -229,15 +240,7 @@ void AnomalyDetectorNode::note_alive()
   }
 }
 
-double AnomalyDetectorNode::sent_at(MessageClock & clock, const rclcpp::MessageInfo & info)
-{
-  const int64_t stamp = info.get_rmw_message_info().source_timestamp;
-  const double wall = system_time_now();  // wall-ok: compared with a wall timestamp
-  return clock.sent_at(steady_time_now(), wall - static_cast<double>(stamp) / 1e9, stamp > 0);
-}
-
-void AnomalyDetectorNode::process_sample(
-  const std::string & metric_name, double value, double mono_now)
+void AnomalyDetectorNode::process_sample(const std::string & metric_name, double value)
 {
   std::lock_guard<std::mutex> lock(data_mutex_);
 
@@ -248,6 +251,14 @@ void AnomalyDetectorNode::process_sample(
       MetricState(static_cast<std::size_t>(window_size_))).first;
   }
   MetricState & state = it->second;
+
+  const double mono_now = steady_time_now();
+  if (mono_now < settled_at_) {
+    if (state.last_sample_time > 0.0 && mono_now - state.last_sample_time > kMaxSampleGapSec) {
+      state.anomaly_start_time = 0.0;
+    }
+    state.last_sample_time = mono_now;
+  }
 
   // Stale path: topic_rate_monitor emits NaN when the watched topic has no
   // samples in its rolling window. Z-score of NaN is NaN and fails every
@@ -464,7 +475,7 @@ double AnomalyDetectorNode::steady_time_now()
 void AnomalyDetectorNode::process_sample_for_test(
   const std::string & metric_name, double value)
 {
-  process_sample(metric_name, value, steady_time_now());
+  process_sample(metric_name, value);
 }
 
 std::size_t AnomalyDetectorNode::fault_count_for_test() const

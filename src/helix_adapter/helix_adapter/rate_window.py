@@ -40,7 +40,6 @@ class RateWindow:
             self._evict(now)
 
     def clear(self) -> None:
-        """Start over, as if no sample had ever arrived."""
         with self._lock:
             self._timestamps.clear()
 

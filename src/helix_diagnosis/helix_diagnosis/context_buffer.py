@@ -11,6 +11,7 @@ from typing import Deque, List
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray
 from helix_core.heartbeat import Heartbeat
+from helix_core.timebase import spin
 from rcl_interfaces.msg import Log
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray
@@ -18,6 +19,7 @@ from std_msgs.msg import Float64MultiArray
 from helix_msgs.srv import GetContext
 
 ROSOUT_RING_CAPACITY: int = 200
+FROZEN_REPORT_SEC: float = 5.0   # it has no timeout of its own
 
 
 def diagnostic_level(level) -> int:
@@ -110,7 +112,7 @@ def main(args=None):
     rclpy.init(args=args)
     node = ContextBuffer()
     try:
-        rclpy.spin(node)
+        spin(node, FROZEN_REPORT_SEC)
     finally:
         node.destroy_node()
         rclpy.shutdown()

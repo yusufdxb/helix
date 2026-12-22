@@ -17,7 +17,7 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import String
 
-from helix_core.timebase import create_elapsed_timer, sent_at, spin, stop_timer
+from helix_core.timebase import SETTLE_SEC, create_elapsed_timer, spin, stop_timer
 from helix_msgs.msg import FaultEvent
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -49,6 +49,8 @@ class HeartbeatMonitor(LifecycleNode):
         # Nodes for which a CRASH fault has already been emitted; prevents
         # flooding /helix/faults on every check cycle. Cleared when heartbeat resumes.
         self._crashed_nodes: Set[str] = set()
+
+        self._settled_at = 0.0   # monotonic; before it, a beat may be an old one
 
         self._fault_pub = None
         self._health_pub = None
@@ -113,6 +115,17 @@ class HeartbeatMonitor(LifecycleNode):
         self._crashed_nodes.clear()
         return TransitionCallbackReturn.SUCCESS
 
+    def on_resumed(self, seconds: float) -> None:
+        """Called before queued messages when this process had been frozen.
+
+        It saw no beats because it did not run, so silence starts over.
+        """
+        now = time.monotonic()
+        self._settled_at = now + SETTLE_SEC
+        with self._registry_lock:
+            for name, (last_seen, misses) in self._registry.items():
+                self._registry[name] = (min(now, last_seen + seconds), misses)
+
     # ── Callbacks ────────────────────────────────────────────────────────────
 
     def _on_heartbeat(self, msg: String) -> None:
@@ -121,13 +134,8 @@ class HeartbeatMonitor(LifecycleNode):
         if not node_name:
             return
         now = time.monotonic()
-        sent = sent_at(now)
-        fresh = now - sent <= self._timeout
         with self._registry_lock:
-            last_seen, misses = self._registry.get(node_name, (sent, 0))
-            self._registry[node_name] = (max(last_seen, sent), 0 if fresh else misses)
-        if not fresh:   # queued while this node was frozen: no sign of life now
-            return
+            self._registry[node_name] = (now, 0)
         # If this node had been marked crashed, clear it so a future outage
         # can emit a fresh CRASH fault.
         self._crashed_nodes.discard(node_name)
@@ -139,12 +147,14 @@ class HeartbeatMonitor(LifecycleNode):
         `miss_threshold` consecutive checks, emit a CRASH FaultEvent (once).
         """
         now = time.monotonic()
+        # While old beats may still arrive, only a longer silence is a sign.
+        timeout = SETTLE_SEC if now < self._settled_at else self._timeout
         with self._registry_lock:
             snapshot = dict(self._registry)
 
         for node_name, (last_seen, miss_count) in snapshot.items():
             elapsed = now - last_seen
-            if elapsed > self._timeout:
+            if elapsed > timeout:
                 new_miss_count = miss_count + 1
                 with self._registry_lock:
                     # Guard against concurrent modification
@@ -207,7 +217,10 @@ class HeartbeatMonitor(LifecycleNode):
             status.values.append(
                 KeyValue(key="miss_count", value=str(miss_count))
             )
-            if elapsed < self._timeout:
+            if now < self._settled_at and miss_count < self._miss_threshold:
+                status.level = STATUS_YELLOW
+                status.message = "UNKNOWN: the monitor itself was frozen"
+            elif elapsed < self._timeout:
                 status.level = STATUS_GREEN
                 status.message = "OK"
             elif miss_count < self._miss_threshold:

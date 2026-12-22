@@ -18,7 +18,7 @@ import time
 import rclpy
 from geometry_msgs.msg import PoseStamped
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import create_elapsed_timer, sent_at, spin, stop_timer
+from helix_core.timebase import SETTLE_SEC, create_elapsed_timer, spin, stop_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray
 
@@ -39,12 +39,14 @@ class PoseDriftMonitor(LifecycleNode):
         self.declare_parameter("metric_name", "pose/displacement_rate_m_s")
 
         self._tracker = None
-        self._resumed_at = -math.inf
+        self._settled_at = 0.0   # monotonic; before it, a pose may be an old one
+        self._last_arrival = None
         self._sub = None
         self._metrics_pub = None
         self._timer = None
 
     def on_configure(self, state: State) -> TransitionCallbackReturn:
+        self._stale_sec = float(self.get_parameter("stale_sec").value)
         self._tracker = self._new_tracker()
         topic = str(self.get_parameter("topic").value)
         self._sub = self.create_subscription(
@@ -60,18 +62,20 @@ class PoseDriftMonitor(LifecycleNode):
 
     def _new_tracker(self) -> DisplacementTracker:
         return DisplacementTracker(
-            stale_sec=float(self.get_parameter("stale_sec").value),
-            min_dt=float(self.get_parameter("min_dt").value),
-        )
+            stale_sec=self._stale_sec, min_dt=float(self.get_parameter("min_dt").value))
 
-    def on_resumed(self, _seconds: float) -> None:
+    def on_resumed(self, seconds: float) -> None:
         """Called before queued messages when this process had been frozen.
 
-        Queued poses would arrive microseconds apart and look like a jump.
+        Queued poses arrive microseconds apart and would look like a jump. As in
+        TopicRateMonitor, relearn after the queue is drained; silence still counts.
         """
-        self._resumed_at = time.monotonic()
+        now = time.monotonic()
+        self._settled_at = now + SETTLE_SEC
         if self._tracker is not None:
             self._tracker = self._new_tracker()
+        if self._last_arrival is not None:
+            self._last_arrival = min(now, self._last_arrival + seconds)
 
     def on_activate(self, state: State) -> TransitionCallbackReturn:
         self._heartbeat.start()
@@ -102,18 +106,26 @@ class PoseDriftMonitor(LifecycleNode):
         return self.on_cleanup(state)
 
     def _on_pose(self, msg: PoseStamped) -> None:
-        if self._tracker is None or sent_at(time.monotonic()) < self._resumed_at:
+        if self._tracker is None:
+            return
+        now = self._last_arrival = time.monotonic()
+        if now < self._settled_at:
             return
         p = msg.pose.position
-        self._tracker.update(p.x, p.y, p.z, t=time.monotonic())
+        self._tracker.update(p.x, p.y, p.z, t=now)
 
     def _publish(self) -> None:
         if self._metrics_pub is None or self._tracker is None:
             return
+        now = time.monotonic()
+        rate = self._tracker.rate_or_nan(now)
+        if now < self._settled_at + 0.5:   # time for two poses at 4 Hz or more
+            silent = now - self._last_arrival if self._last_arrival is not None else math.inf
+            if silent < self._stale_sec:
+                return   # not known after a pause
+            rate = math.nan
         name = str(self.get_parameter("metric_name").value)
-        self._metrics_pub.publish(
-            make_metric(name, self._tracker.rate_or_nan(time.monotonic()))
-        )
+        self._metrics_pub.publish(make_metric(name, rate))
 
 
 def main(args=None):

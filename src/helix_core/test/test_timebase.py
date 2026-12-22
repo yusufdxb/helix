@@ -105,6 +105,26 @@ def test_timers_follow_a_real_clock_topic_across_pause_and_loop():
         source.destroy_node()
 
 
+def test_a_pause_is_told_before_any_queued_callback():
+    order = []
+    node = rclpy.create_node("timebase_paused")
+    node.on_resumed = lambda seconds: order.append(round(seconds))
+    executor = timebase._PauseAwareExecutor(node, timeout_sec=60.0)
+    executor.add_node(node)
+    executor.watch.stop()
+    try:
+        guard = node.create_guard_condition(lambda: order.append("callback"))
+        guard.trigger()
+        executor._alive_at -= 7.0   # as if frozen since then
+        executor.spin_once(timeout_sec=1.0)
+        guard.trigger()
+        executor.spin_once(timeout_sec=1.0)
+        assert order == [7, "callback", "callback"]
+    finally:
+        executor.shutdown()
+        node.destroy_node()
+
+
 def _wait_for(condition, timeout_sec=2.0):
     deadline = time.monotonic() + timeout_sec
     while not condition() and time.monotonic() < deadline:
@@ -159,81 +179,3 @@ def test_steady_timer_runs_in_the_executor_and_ends_with_the_node():
     executor.remove_node(node)
     node.destroy_node()
     assert _wait_for(lambda: not timer._thread._thread.is_alive())
-
-
-@pytest.fixture
-def paused(monkeypatch):
-    """An executor whose clocks are set by hand; frozen from 100 s to 107 s."""
-    node = rclpy.create_node("timebase_paused")
-    executor = timebase._PauseAwareExecutor(node, 0.5)
-    executor.watch.stop()
-    clock = SimpleNamespace(mono=100.0, wall=5000.0)
-    monkeypatch.setattr(timebase, "time", SimpleNamespace(
-        monotonic=lambda: clock.mono, time=lambda: clock.wall))
-    executor._alive_at = 100.0
-
-    def sent(wall_stamp):
-        return executor._sent("sub", {"source_timestamp": int(wall_stamp * 1e9)})
-
-    def freeze(wall_step=0.0, until=107.0):
-        clock.mono, clock.wall = until, until + 4900.0 + wall_step
-        executor._note_alive()
-
-    def expire():
-        for _ in range(200):   # regular signs of life, no new pause
-            clock.mono += 0.1
-            executor._note_alive()
-
-    freeze.expire = expire
-    yield clock, sent, freeze
-    executor.shutdown()
-    node.destroy_node()
-
-
-def test_without_a_pause_a_message_is_as_old_as_its_callback(paused):
-    _clock, sent, _freeze = paused
-    assert sent(4000.0) is None
-
-
-def test_send_times_during_a_pause_are_recovered(paused):
-    _clock, sent, freeze = paused
-    sent(5000.0)
-    freeze()
-    assert sent(5002.0) == pytest.approx(102.0)
-    assert sent(5007.0) == pytest.approx(107.0)
-
-
-def test_another_computers_clock_offset_is_removed(paused):
-    _clock, sent, freeze = paused
-    sent(5000.0 - 900.0)
-    freeze()
-    assert sent(5002.0 - 900.0) == pytest.approx(102.0)
-
-
-@pytest.mark.parametrize("step", [-3600.0, 3600.0])
-def test_a_wall_clock_step_stays_within_the_pause(paused, step):
-    _clock, sent, freeze = paused
-    sent(5000.0)
-    freeze(step)
-    assert 100.0 <= sent(5002.0) <= 107.0
-
-
-def test_the_pause_is_forgotten(paused):
-    _clock, sent, freeze = paused
-    sent(5000.0)
-    freeze()
-    for until in (110.0, 113.0, 116.0):  # each short pause expires by itself
-        freeze(until=until)
-    assert sent(5002.0) == pytest.approx(102.0)
-    freeze(until=107.0 + timebase.PAUSE_MEMORY_SEC + 1.0)
-    assert sent(5002.0) >= 107.0
-    freeze.expire()
-    assert sent(5002.0) is None
-
-
-def test_a_second_pause_does_not_hide_the_first(paused):
-    _clock, sent, freeze = paused
-    sent(5000.0)
-    freeze()
-    freeze(until=107.5)
-    assert sent(5002.0) == pytest.approx(102.0)

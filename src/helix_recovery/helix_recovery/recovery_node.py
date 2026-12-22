@@ -17,7 +17,7 @@ from typing import Dict, Optional
 import rclpy
 from geometry_msgs.msg import Twist
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import SteadyThread, SteadyTimer, sent_at, spin
+from helix_core.timebase import SETTLE_SEC, SteadyThread, SteadyTimer, spin
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_msgs.msg import FaultEvent, RecoveryAction, RecoveryHint
@@ -97,7 +97,9 @@ class SafetyEnvelope:
         )
         self._last_action_time: Dict[str, float] = {}
 
-    def evaluate(self, action: str, fault_type: str, now: float) -> EnvelopeResult:
+    def evaluate(self, action: str, fault_type: str, now: float,
+                 settling: bool = False) -> EnvelopeResult:
+        """``settling``: this node was frozen, so hints may be old and bunched up."""
         if not self.enabled:
             return EnvelopeResult('SUPPRESSED_DISABLED', False, 'recovery.enabled is false')
         if action not in self.allowed_actions:
@@ -108,10 +110,15 @@ class SafetyEnvelope:
         # Cooldown exists only to damp STOP_AND_HOLD flapping.
         if action != ACTION_RESUME:
             last = self._last_action_time.get(fault_type)
-            if last is not None and (now - last) < self.cooldown_seconds:
+            # Bunched-up stops say nothing about flapping, and none may be lost.
+            if (not settling and last is not None
+                    and (now - last) < self.cooldown_seconds):
                 return EnvelopeResult('SUPPRESSED_COOLDOWN', False,
                                       f'cooldown active for {fault_type} ({now - last:.2f}s)')
             self._last_action_time[fault_type] = now
+        elif settling:
+            return EnvelopeResult('DEFERRED_AFTER_PAUSE', False,
+                                  'this node was frozen; released later unless a stop arrives')
         publish = action in PUBLISHING_ACTIONS
         return EnvelopeResult('ACCEPTED', publish, f'action {action} accepted')
 
@@ -147,6 +154,12 @@ class RecoveryNode(LifecycleNode):
         self._current_action: Optional[str] = None     # ACTION_STOP when holding; None when idle
         self._hold_since: Optional[float] = None       # monotonic; None when idle
         self._last_fault_type: Optional[str] = None
+
+        # After this process was frozen. The order of hints is known, their age
+        # is not: a stop counts at once, a RESUME only when none followed it by
+        # _settled_at (monotonic).
+        self._settled_at: float = 0.0
+        self._deferred_resume: Optional[RecoveryHint] = None
 
     def on_configure(self, state: State) -> TransitionCallbackReturn:
         enabled = self.get_parameter('enabled').value
@@ -200,7 +213,7 @@ class RecoveryNode(LifecycleNode):
             self._mux_sub = self._mux_watch = None
         # Drop any in-progress hold so a later re-activate cannot resurrect a
         # stale STOP with no live fault behind it.
-        self._current_action = self._hold_since = None
+        self._current_action = self._hold_since = self._deferred_resume = None
         return super().on_deactivate(state)
 
     def on_cleanup(self, state: State) -> TransitionCallbackReturn:
@@ -216,7 +229,7 @@ class RecoveryNode(LifecycleNode):
             self.destroy_publisher(self._pub_fault)
             self._pub_fault = None
         self._envelope = None
-        self._current_action = self._hold_since = None
+        self._current_action = self._hold_since = self._deferred_resume = None
         return TransitionCallbackReturn.SUCCESS
 
     def on_shutdown(self, state: State) -> TransitionCallbackReturn:
@@ -245,8 +258,14 @@ class RecoveryNode(LifecycleNode):
         # R4 -> CRASH). R2 emits RESUME, which the envelope exempts from
         # cooldown, so its key is never consulted.
         fault_type = _rule_to_fault_type(msg.rule_matched)
-        result = self._envelope.evaluate(msg.suggested_action, fault_type, sent_at(time.monotonic()))
+        now = time.monotonic()
+        result = self._envelope.evaluate(
+            msg.suggested_action, fault_type, now, settling=now < self._settled_at)
         self._audit(msg, result)
+        if msg.suggested_action == ACTION_STOP:
+            self._deferred_resume = None
+        elif result.status == 'DEFERRED_AFTER_PAUSE':
+            self._deferred_resume = msg
         if not result.publish:
             return
         if msg.suggested_action == ACTION_STOP:
@@ -254,7 +273,7 @@ class RecoveryNode(LifecycleNode):
                 self._hold_since = time.monotonic()
             self._current_action = ACTION_STOP
         elif msg.suggested_action == ACTION_RESUME:
-            self._current_action = self._hold_since = None
+            self._current_action = self._hold_since = self._deferred_resume = None
 
     def _on_publish_tick(self) -> None:
         """Runs on the stop thread, not in the executor."""
@@ -270,6 +289,9 @@ class RecoveryNode(LifecycleNode):
     def _on_watch_tick(self) -> None:
         """Runs in the executor, so a stuck stop thread cannot stop the checks."""
         now = time.monotonic()
+        if self._deferred_resume is not None and now >= self._settled_at:
+            hint, self._deferred_resume = self._deferred_resume, None
+            self._on_hint(hint)
         self._check_stop_thread(now)
         if self._mux_watch is not None:
             problem = self._mux_watch.check(self._hold_since, now)
@@ -279,11 +301,13 @@ class RecoveryNode(LifecycleNode):
 
     def on_resumed(self, seconds: float) -> None:
         """Called before queued messages when this process had been frozen."""
+        now = time.monotonic()
+        self._settled_at = now + SETTLE_SEC
         if self._current_action == ACTION_STOP and seconds > STOP_THREAD_TIMEOUT_SEC:
             self._raise_fault(
                 'stop_not_published', '/helix/cmd_vel',
                 f'no zero velocity for {seconds:.1f}s while holding: this node was frozen')
-        self._stop_thread_ok_at = max(self._stop_thread_ok_at, time.monotonic())
+        self._stop_thread_ok_at = max(self._stop_thread_ok_at, now)
 
     def _check_stop_thread(self, now: float) -> None:
         """Without a working stop thread this node must not look healthy."""
@@ -306,7 +330,7 @@ class RecoveryNode(LifecycleNode):
 
     def _on_mux_output(self, msg: Twist) -> None:
         if self._mux_watch is not None:
-            self._mux_watch.on_output(is_zero(msg), sent_at(time.monotonic()))
+            self._mux_watch.on_output(is_zero(msg), time.monotonic())
 
     def _raise_fault(self, violation: str, topic: str, problem: str) -> None:
         msg = FaultEvent()

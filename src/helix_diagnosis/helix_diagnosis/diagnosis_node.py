@@ -14,7 +14,13 @@ from typing import Optional
 
 import rclpy
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import ElapsedClock, create_elapsed_timer, spin, stop_timer
+from helix_core.timebase import (
+    SETTLE_SEC,
+    ElapsedClock,
+    create_elapsed_timer,
+    spin,
+    stop_timer,
+)
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 
 from helix_diagnosis.rules import (
@@ -119,8 +125,12 @@ class DiagnosisNode(LifecycleNode):
         return super().on_deactivate(state)
 
     def on_resumed(self, _seconds: float) -> None:
-        """Called before queued messages when this process had been frozen."""
-        self._sm.restart_clear_window(self._elapsed.now())
+        """Called before queued messages when this process had been frozen.
+
+        Hold for at least SETTLE_SEC: faults from the freeze may still arrive.
+        """
+        late = max(0.0, SETTLE_SEC - ANOMALY_CLEAR_WINDOW_SECONDS)
+        self._sm.restart_clear_window(self._elapsed.now() + late)
 
     def _on_fault(self, msg: FaultEvent) -> None:
         hint_shape = self._sm.process_fault(msg, self._elapsed.now())

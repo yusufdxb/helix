@@ -37,18 +37,25 @@ acts on it. HELIX also has no control over what the robot's driver does when
 
 ## Frozen Processes
 
-HELIX's nodes recover their judgement after a freeze
-([ARCHITECTURE.md](../ARCHITECTURE.md)), but some gaps remain:
+HELIX's nodes are careful after a freeze ([ARCHITECTURE.md](../ARCHITECTURE.md)),
+but gaps remain:
 
 - A frozen RECOVER sends no zeros, so nav drives until it runs again.
-- With FastDDS, messages from before the resume can take up to 3 s to arrive.
-  The heartbeat monitor can then report living nodes as crashed. That fault is
-  logged only.
+- **Messages sent to a frozen node can be lost.** In a test, a STOP sent 8.5 s into
+  a 9 s freeze under CycloneDDS never arrived, and the robot was not held. DIAGNOSE
+  repeats the STOP while a fault goes on, but a single one, from a critical log
+  line, is not repeated.
 - After about 10 s, the DDS lease, other processes drop the frozen one. Its first
-  messages after the resume, including the report that it was frozen, can be lost.
-- `twist_mux`, the context buffer and the explainer do not detect a freeze.
+  messages after the resume, including `not_running`, can be lost.
+- While pauses keep coming, no rate is known, so a source that slows down goes
+  unnoticed. One that dies is still noticed, but later: after 8 s under CycloneDDS
+  and 16 s under FastDDS, with a 0.3 s stall every 3 s.
+- `json_state_parser` and the context buffer report that they were frozen, but
+  repeat their last values without marking them old. `twist_mux` and the explainer
+  do not notice a freeze.
 
-Tested in software with SIGSTOP. No process was frozen on the robot.
+Tested in software with SIGSTOP and emulated clock steps. Nothing was frozen on
+the robot.
 
 ## Wall-Clock Steps in twist_mux
 

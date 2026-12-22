@@ -16,12 +16,14 @@ Parameters:
 """
 import rclpy
 from helix_core.heartbeat import Heartbeat
-from helix_core.timebase import create_elapsed_timer, stop_timer
+from helix_core.timebase import create_elapsed_timer, spin, stop_timer
 from rclpy.lifecycle import LifecycleNode, State, TransitionCallbackReturn
 from std_msgs.msg import Float64MultiArray, String
 
 from helix_adapter._metrics import make_metric
 from helix_adapter.json_parse import extract_numeric_fields, try_load_json
+
+FROZEN_REPORT_SEC = 5.0   # it has no timeout of its own
 
 # Wire-format: "topic|prefix|num_k1,num_k2|bool_k1,bool_k2"
 # Defaults match GO2 hardware_eval_20260403 / 20260406 sample payloads.
@@ -141,7 +143,7 @@ def main(args=None):
     rclpy.init(args=args)
     node = JsonStateParser()
     try:
-        rclpy.spin(node)
+        spin(node, FROZEN_REPORT_SEC)
     except KeyboardInterrupt:
         pass
     finally:

@@ -1,8 +1,9 @@
 """What nodes conclude after they were frozen while messages queued up.
 
 Every node runs as its real executable. All are stopped with SIGSTOP for 7 s
-while their inputs continue, then resumed. Judged by callback time, the queue
-looks fresh and simultaneous; the nodes must judge it by when it was sent.
+while their inputs continue, then resumed. The queued messages arrive all at
+once and nothing tells their age, so for SETTLE_SEC the nodes must take them for
+neither proof of life nor proof of a fault, and must never lose a stop.
 
 Runs under the RMW in RMW_IMPLEMENTATION. CI runs it under both.
 """
@@ -28,8 +29,9 @@ from std_msgs.msg import Float64MultiArray, MultiArrayDimension, String
 from helix_msgs.msg import FaultEvent, RecoveryAction, RecoveryHint
 
 FREEZE = 7.0    # longer than every timeout, shorter than the 10 s DDS lease
-AFTER = 6.0     # observed after the resume
+AFTER = 12.0    # observed after the resume
 BEFORE = 8.0    # inputs before the freeze
+SETTLE_SEC = 3.5  # helix_core.timebase.SETTLE_SEC
 pytestmark = pytest.mark.timeout(120)
 
 # tag: (package, executable, parameters)
@@ -99,6 +101,7 @@ def _inputs():
             "lasting", math.nan if t >= FREEZE - 4.0 else normal(t)))
     out.append((-1.0, topic("diagnosis", "faults"), LIDAR_FAULT))
     out.append((-1.0, topic("recovery_hold", "recovery_hints"), _hint("STOP_AND_HOLD")))
+    out.append((3.0, topic("recovery_hold", "recovery_hints"), _hint("RESUME")))
     # 5.8 s between the stops, more than the 5 s cooldown.
     for t, action in ((0.5, "STOP_AND_HOLD"), (4.0, "RESUME"), (6.3, "STOP_AND_HOLD")):
         out.append((t, topic("recovery_queue", "recovery_hints"), _hint(action)))
@@ -111,7 +114,7 @@ OUTPUTS = {
 OBSERVED = {
     "monitor": ["faults", "node_health"], "detector": ["faults"], "detector_cpp": ["faults"],
     "diagnosis": ["recovery_hints"], "recovery_queue": ["recovery_actions", "cmd_vel", "faults"],
-    "recovery_hold": ["cmd_vel", "faults"], "rates": ["metrics", "faults"],
+    "recovery_hold": ["recovery_actions", "cmd_vel", "faults"], "rates": ["metrics", "faults"],
     "pose": ["metrics", "faults"]}
 
 
@@ -152,7 +155,7 @@ def _run(logs):
                     OUTPUTS[name], topic(tag, name),
                     lambda m, key=(tag, name): records[key].append((time.monotonic(), m)), 200)
         def call(client, request):
-            """The response, or None: one sent before discovery is complete can be lost."""
+            """The response, or None if it got lost before discovery was complete."""
             assert spin_until(time.monotonic() + 40, client.service_is_ready), client.srv_name
             future = client.call_async(request)
             return future.result() if spin_until(time.monotonic() + 3, future.done) else None
@@ -167,7 +170,9 @@ def _run(logs):
                     if state is not None and state.current_state.id == goal:
                         break
                     if state is not None:
-                        call(change, request)
+                        answer = call(change, request)
+                        # Only a lost answer is asked for again, not a refusal.
+                        assert answer is None or answer.success, f"{tag} refused {transition}"
                 else:
                     pytest.fail(f"{tag} did not reach state {goal}")
         inputs = _inputs()
@@ -179,8 +184,7 @@ def _run(logs):
 
         zero = time.monotonic() + BEFORE + 0.1
         events = [(t, lambda n=name, m=m: pubs[n].publish(m)) for t, name, m in inputs]
-        # The short second freeze must not make them forget the long one, because
-        # FastDDS can deliver messages from before it seconds later.
+        # A short second freeze must not make them forget the long one.
         for at, sig in ((0.0, signal.SIGSTOP), (FREEZE, signal.SIGCONT),
                         (FREEZE + 0.3, signal.SIGSTOP), (FREEZE + 0.7, signal.SIGCONT)):
             events.append((at, lambda s=sig: [p.send_signal(s) for p in procs.values()]))
@@ -215,17 +219,15 @@ def _cyclone():
 
 
 def test_dead_node_is_not_reported_healthy(seen):
-    levels = [(t, s.level) for t, m in _after(seen, "monitor", "node_health")
-              for s in m.status if s.name == "dead"]
+    levels = [(t, st.level) for t, m in _after(seen, "monitor", "node_health")
+              for st in m.status if st.name == "dead"]
     assert levels
     assert [x for x in levels if x[1] == b"\x00"] == []
     crashes = [t for t, m in _faults(seen, "monitor", "CRASH") if m.node_name == "dead"]
-    assert crashes and crashes[0] <= 2.0
+    assert crashes, "a dead node must still be reported"
 
 
 def test_living_node_is_not_reported_crashed(seen):
-    if not _cyclone():
-        pytest.skip("FastDDS redelivers for up to 3 s after a freeze, see docs/LIMITATIONS.md")
     assert [t for t, m in _faults(seen, "monitor", "CRASH") if m.node_name == "alive"] == []
 
 
@@ -235,10 +237,11 @@ def test_brief_anomaly_does_not_grow_with_the_freeze(seen, tag):
 
 
 @pytest.mark.parametrize("tag", DETECTORS)
-def test_lasting_anomaly_does_not_start_over(seen, tag):
+def test_lasting_anomaly_is_reported(seen, tag):
     times = [t for t, m in _faults(seen, tag, "ANOMALY") if m.node_name == "lasting"]
-    # The gate is 2 s and the anomaly is 4 s old. FastDDS may redeliver late.
-    assert times and times[0] <= (1.0 if _cyclone() else 4.0), times
+    # The 2 s gate starts at the resume, and again after the second freeze or
+    # when FastDDS redelivers late.
+    assert times and times[0] <= (3.0 if _cyclone() else 6.0), times
 
 
 def test_frozen_time_does_not_count_as_clear(seen):
@@ -252,15 +255,25 @@ def test_last_queued_stop_is_in_effect(seen):
     """STOP, RESUME, STOP over 5.8 s, handled at once: the robot must be held."""
     actions = [(m.action, m.status) for _, m in _after(seen, "recovery_queue", "recovery_actions")]
     assert actions == [
-        ("STOP_AND_HOLD", "ACCEPTED"), ("RESUME", "ACCEPTED"), ("STOP_AND_HOLD", "ACCEPTED")]
+        ("STOP_AND_HOLD", "ACCEPTED"), ("RESUME", "DEFERRED_AFTER_PAUSE"),
+        ("STOP_AND_HOLD", "ACCEPTED")]
     zeros = [t for t, _ in _after(seen, "recovery_queue", "cmd_vel")]
     assert zeros and zeros[-1] > AFTER - 0.5
+
+
+def test_queued_resume_still_releases_in_the_end(seen):
+    """DIAGNOSE sends RESUME once, so RECOVER must not drop it."""
+    actions = _after(seen, "recovery_hold", "recovery_actions")
+    assert [m.status for _, m in actions] == ["DEFERRED_AFTER_PAUSE", "ACCEPTED"]
+    released = actions[-1][0]
+    assert released >= SETTLE_SEC
+    zeros = [t for t, _ in _after(seen, "recovery_hold", "cmd_vel")]
+    assert zeros and abs(zeros[-1] - released) < 0.5
 
 
 def test_recovery_reports_the_lapse_in_the_stop(seen):
     lapses = _faults(seen, "recovery_hold", "stop_not_published")
     assert lapses and lapses[0][0] <= 0.5
-    assert len(_after(seen, "recovery_hold", "cmd_vel")) > 0.75 * 20 * AFTER
 
 
 def _metrics(seen, tag, label):
@@ -268,19 +281,17 @@ def _metrics(seen, tag, label):
             if m.layout.dim[0].label == label]
 
 
-def test_dead_sources_are_stale_at_once(seen):
+def test_dead_source_gets_no_value(seen):
+    """Unknown first, then stale (NaN): never a number."""
     for tag, label in (("rates", "rate_hz/utlidar_imu"), ("pose", "pose/displacement_rate_m_s")):
         values = _metrics(seen, tag, label)
-        assert len(values) >= 8
-        assert [v for v in values if not math.isnan(v[1])] == [], label
+        assert values and all(math.isnan(v) for _, v in values), (label, values)
 
 
-def test_living_source_gets_its_true_rate(seen):
+def test_living_source_is_unknown_and_then_right(seen):
     values = _metrics(seen, "rates", "rate_hz/utlidar_robot_odom")
-    # The first estimates rest on none to a few messages, as after a start.
-    settled = [v for t, v in values if t > 1.5]
-    assert len(settled) >= 7 and all(18.0 <= v <= 22.0 for v in settled), values
-    assert not any(v > 100.0 for _, v in values), values
+    assert values and all(18.0 <= v <= 22.0 for _, v in values), values
+    assert values[0][0] >= SETTLE_SEC + 5.0
 
 
 @pytest.mark.parametrize("tag", ["monitor", *DETECTORS, "recovery_hold", "rates", "pose"])
