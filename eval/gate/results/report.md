@@ -302,7 +302,7 @@ Cost without a fault.
 | sport | fast, shm | 3 | 16 | 0 | 0.0 | 1.23 / 3.42 / 3.73 | 1.27 / 0.54 / 0.72 |
 | sport | fast, udp | 3 | 16 | 0 | 0.0 | 0.95 / 4.15 / 16.94 | 1.09 / 0.54 / 0.72 |
 
-A restarted driver heard its first message after 0.006 s (median), 2.497 s (worst of 48). Until then nothing can stop it, or a robot that keeps its last command.
+With the gate, a restarted driver heard its first message after 0.004 s (median), 0.879 s (worst of 24). Until then nothing can stop it, or a robot that keeps its last command.
 
 Set-ups that never reached steady driving and were repeated: 0. Runs that never started: 0.
 
