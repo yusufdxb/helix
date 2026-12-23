@@ -93,3 +93,31 @@ open helix/dashboard/helix_console.html   # or double-click it
 
 Details and data provenance: [`dashboard/README.md`](../dashboard/README.md).
 
+## The question, and what was found
+
+**Who may stop a robot when the monitoring itself may be wrong?** A monitor that stops too easily halts a healthy robot. One that dies or freezes can let a stop go.
+
+**What was built.** HELIX watches a ROS 2 robot, decides by fixed rules whether it should hold still, and publishes a zero-velocity command until the fault reports stop. Navigation ranks below it, the operator's joystick above it. It repairs nothing itself.
+
+**What was found:**
+
+- **The monitor is wrong often enough to matter.** On an idle Unitree GO2, the whole chain ran on the robot's Jetson for 7 minutes and decided to stop 9 times, although no fault had been induced. The settings have been made less sensitive since. They now miss 61 of 62 sustained 10-sigma shifts added to recorded data.
+- **A stop is only as alive as the node that sends it.** If the recovery node is killed or frozen during a stop, navigation drives again after about 0.5 s (12 of 12 software runs). Freezing only the node that measures topic rates can also release a stop while the sensor is still dead.
+- **Not proven:** that a stop reaches the motors. On the robot, nothing subscribed to the command.
+
+Do not rely on HELIX to stop a robot.
+
+## Evidence on the robot
+
+Unitree GO2, 2026. Most raw recordings are kept offline; the links lead to what is in the repository.
+
+| Date | What ran | What was observed |
+|---|---|---|
+| 3 April | Detection on a PC beside the robot, 60 s | [4 fault reports](../results/helix_overhead_with_adapter.json) from a changing LiDAR rate; cause unknown |
+| 15 April | Detection on the Jetson, 30 min | [No node died](../results/jetson_persistent_30min_v3.json) |
+| 15 April | Fault injection, 12 min, robot lying with motors released | [1 of 3 faults detected](../results/ground_truth_injection.json): an injected error log, within about 2 s. A covered LiDAR and an unplugged microphone were missed |
+| 17 April | Detection and adapters on the Jetson, 1 h | [No node died](GO2_HARDWARE_EVIDENCE.md); 151 fault reports with no fault induced |
+| 23 April | The whole chain on the Jetson, 439 s, robot idle | [30 faults, 14 decisions, 3,064 zero commands](../dashboard/assets/events.json); [no subscriber](closed_loop_demo.md) |
+| 6 October | Detection and adapters, 18 min, robot standing | [1 fault report](../hardware_eval_20261006/README.md) with no fault induced |
+
+Shorter and failed sessions are in the [full record](GO2_HARDWARE_EVIDENCE.md). The April runs used a more sensitive detector threshold than the one shipped now.

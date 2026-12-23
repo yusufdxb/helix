@@ -157,3 +157,48 @@ the same check before each commit:
 ```bash
 make install-hooks
 ```
+
+## How it works, in brief
+
+```mermaid
+flowchart TB
+    G["Robot topics and logs"] --> S["<b>Detect</b><br/>heartbeats, metrics, error logs"]
+    S -->|fault| D["<b>Diagnose</b><br/>four fixed rules"]
+    D -->|stop or resume| R["<b>Hold and recover</b><br/>zero velocity at 20 Hz"]
+    O["<b>Operator</b>"] -->|switches on| R
+    R -->|priority 100| M["twist_mux"]
+    N["Navigation"] -->|priority 50| M
+    O -->|joystick, priority 200| M
+    M -.->|not verified on a robot| B["Robot driver and motors"]
+```
+
+- **Detect.** Three nodes watch heartbeats, numeric metrics and error logs. Adapters turn robot topics into metrics. What no adapter covers is invisible.
+- **Diagnose.** A LiDAR-unit rate fault or a critical log message asks for a stop. A crashed node is only logged.
+- **Hold.** The recovery node checks an allowlist and a cooldown, logs every decision, and sends zero velocity until the hold ends.
+- **Recover.** After 3 s without a new fault, the hold is released automatically. HELIX does not restart or repair anything.
+- **The operator** switches the recovery node on (it is off by default), can override a hold with the joystick, finds and fixes the cause, and keeps an independent way to stop the robot.
+
+An optional local language model can describe faults in plain words. It has no path to the commands and is off by default. More in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## Reproduce, in brief
+
+Without ROS:
+
+```bash
+git clone https://github.com/yusufdxb/helix.git && cd helix
+pip install "pytest<8" pytest-timeout pyyaml
+python3 -m pytest tests --ignore=tests/sim_integration
+```
+
+With ROS 2 Humble:
+
+```bash
+mkdir -p ~/helix_ws/src && cd ~/helix_ws/src
+git clone https://github.com/yusufdxb/helix.git && cd ..
+source /opt/ros/humble/setup.bash
+colcon build --symlink-install && source install/setup.bash
+ros2 launch helix_bringup helix_sensing.launch.py    # detection
+ros2 run helix_bringup helix_fault_injector          # test faults, second terminal
+```
+
+The commands for the stop-path and clock-step results are at the end of [docs/STOP_CHAIN.md](STOP_CHAIN.md).
