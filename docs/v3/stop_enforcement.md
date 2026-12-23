@@ -48,13 +48,14 @@ The gate passes a command only while **all** of this holds:
   that grows slowly, see "What this does not cover".
 - **Queues have depth 1**, except for the stop signal: there a "stop" must not be overwritten by a later "no stop" before it was read.
 - **It starts latched.** So a restart can never release a stop, and there is no latch file that could be lost or deleted.
-- **Silence in motion latches, silence after zero does not.** The rule is the owner's: after a loss of authority nothing moves again without a deliberate release. A goal that ends normally
+- **Silence in motion latches, silence after zero does not.** The rule: after a loss of authority nothing moves again without a deliberate release. A goal that ends normally
   ends with zero (Nav2 does this by default), and the next goal needs no release. A teleoperation node that just stops sending latches the gate; it must send a zero last.
   It takes 3 commands over 0.1 s to open again, so a backlog that arrives at once does not.
 - **On closing it sends stops** at 20 Hz for 1 s, again to a driver that connects later, and then nothing. Endless `StopMove`
   requests would fight a person who takes over with the robot's own remote control.
 - **If the gate dies or freezes**, the watcher sends the stops 0.3 s after the last heartbeat. If the watcher dies, the gate latches, also when another one takes over at once. The watcher is bound to one gate process, and the gate
   accepts only a watcher that names it. A watcher that hears no gate for 1 s after its own start sends the stops too, because a gate may have died or frozen in motion before that.
+  With Fast DDS that stop of a restarted watcher can arrive late, see the first open point below.
 - **Topics and services are named after the output**, with relative names and remappings resolved, so gates for different outputs do not hear each other.
 - **Time** is `CLOCK_BOOTTIME`: it never steps, and it counts the time a computer was suspended. Both processes poll with `take()`
   and use no executor, because Cyclone DDS 0.10 sleeps through a step back of the wall clock.
@@ -141,13 +142,15 @@ In a healer spec use `command /cmd_vel_in twist_mux`, not `/cmd_vel`: the watche
 - **Old commands that some process sends again at a normal rate**, if it takes over without a gap. They were sent just now, so they look new. After a gap of 0.3 s in motion the gate is latched.
 - **A supervisor that is alive and wrong.** `false` is believed.
 - **A driver that is not connected.** After a restart the middleware needs time to connect it, and until then nobody can stop a robot that keeps its last command. The same holds for a restarted gate or watcher that has to stop it. Usually this takes
-  milliseconds; the longest wait of a restarted driver with the gate was 1.1 s, and a stop of a restarted watcher reached the driver up to 2.0 s late (Fast DDS, see the results).
+  milliseconds; the longest wait of a restarted driver with the gate was 1.1 s.
 - **One old command when the gate wakes.** A gate that is frozen in the few microseconds between its last look at the clock and the sending sends that one command on waking, and the stop right
   after it. A process test forces it: one command, never more. By itself it did not happen in 1500 freezes at
   random moments (`eval/gate/results/freeze_rate.json`), so the rate is below about 0.2 % per freeze.
 - **Commands that are fresh and dangerous.** The gate checks no speed limits and no obstacles.
 
 **Open, for a follow-up:**
+- **A late stop after a double fault.** After a watcher death plus a gate freeze, the stop of a restarted watcher reached the driver 1.4 to 2.0 s late in 3 of 100 runs with Fast DDS, so up to 3 s after its start. It arrived in every
+  recorded run. The cause is unknown and no upper bound is shown. In those three runs it arrived after the watcher's 1 s of repeats should have ended. To be settled before this reaches `main` or a robot.
 - **A release while navigation is frozen in motion.** The gate hears silence and accepts it. When navigation resumes, it goes on commanding and the robot moves without a new decision (measured). Cancel the goal before a release. The gate cannot tell a frozen
   planner from an idle one; asking for a zero before a release would, if every planner sent one.
 - **A driver without a node name** (`driver_node:=none`): its restart is not noticed.
@@ -189,9 +192,9 @@ mux is silent, and this driver ignores silence. The baselines never promised to 
   1.4 to 2.0 s after that (`watcher_restart_repeat_100.json`), so the time is lost behind the watcher. Why was not established.
 - **Slowest stops without such a double fault:** 0.96 s when the last "no stop" was itself 0.4 s late, 0.56 s when the last command was 0.25 s late, 0.53 s when HELIX went silent, 0.31 s for commands and for the gate.
 - **After the review the rule for the watcher was made stricter:** a replaced watcher always latches. Every case with the watcher, every start-up order and driving without a fault were run again with that code (`065ad9e`, [`report_watcher_rerun.md`](../../eval/gate/results/report_watcher_rerun.md)):
-  251 of 252 covered runs met the criteria. The miss is the case above again, 1.98 s. A watcher that was replaced after 0.25 s stopped the robot within 0.38 s in 12 of 12 runs, and a release brought motion back.
+  251 of 252 covered runs met the criteria. The miss is the case above again, 1.98 s; that run also failed its recovery check. A watcher that was replaced after 0.25 s stopped the robot within 0.38 s in 12 of 12 runs, and a release brought motion back.
 - **Two faults at once** ([`report_pairs.md`](../../eval/gate/results/report_pairs.md)): with that code 400 of 400 runs met their limits. With the code before it, 396 of 400 ([`report_pairs_39ce68b.md`](../../eval/gate/results/report_pairs_39ce68b.md)). Two of those four failures were stops that came
-  late, 2.1 and 2.9 s with Fast DDS. In the other two the robot drove on after its watcher had been replaced, which the owner's rule forbids. The late stops can come back: they are as rare as the miss above.
+  late, 2.1 and 2.9 s with Fast DDS. In the other two the robot drove on after its watcher had been replaced, which the rule above forbids. The late stops can come back: they are as rare as the miss above.
 - **No false stop** in the cases where driving is allowed (150 runs), among them clocks that are 30 ms ahead or 0.2 s behind, steps of the clock, stalls of 200 ms and a subscriber that joins.
 - **Clock steps are emulated** for the test processes (`eval/gate/clock_step_shim.c`, checked by a test); **no real clock was stepped.** Delivery stalls are made by a relay and attributed to nothing else. Starvation was mild: one CPU
   shared with 20 busy loops, and Linux still ran these mostly idle processes in time.
