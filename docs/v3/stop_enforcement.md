@@ -8,9 +8,9 @@ and nothing here is a hardware safety claim.** It does not replace the physical 
 remote control, and it must not be used as a reason to do without them.
 
 ```
-navigation ─┐                                       ┌─ /helix_gate/state ─> helix_gate_watch ─┐ stops only
+navigation ─┐                                       ┌─ state ─────────────> helix_gate_watch ─┐ stops only
 teleop ─────┴─> twist_mux ─> /cmd_vel_in ─> helix_gate ─> /cmd_vel ─> driver <────────────────┘
-helix_healer ──────────────> /helix/stop ──────^  ^────── /helix_gate/watch ── helix_gate_watch
+helix_healer ──────────────> /helix/stop ──────^  ^────── watch ────── helix_gate_watch
 ```
 
 ## What the GO2 does when commands end
@@ -40,19 +40,21 @@ The gate passes a command only while **all** of this holds:
 | the gate itself was running | 0.3 s | latched: what waited in its queues has an unknown age |
 | the driver receives, and is the same one (`driver_node`) | checked every 0.2 s | latched |
 | commands are finite numbers and come from one publisher | | latched |
-| commands arrive as a stream | 0.3 s | closed, opens by itself on a new stream |
+| commands arrive as a stream | 0.3 s | after a command that asked for motion: latched. After zero: closed, opens by itself on a new stream |
 
-- **Messages are judged by when they were sent**, from the stamp of the sender's middleware. The time of the callback, or of reception, would not do: a frozen process
-  also freezes its middleware, and on waking everything that waited looks new. A command older than 0.3 s and a "no stop" older than 0.5 s are ignored; a "stop" always counts.
-  Both ends read the same clock, so a clock step spoils only what is under way at that moment. Senders on another computer need synchronised clocks, or the gate stays shut.
+- **No sender's clock is used.** It need not agree with this one: at 20 to 50 ppm of drift two computers are 20 ms apart within minutes. A message counts from its arrival. A process
+  that was frozen cannot tell how old the waiting messages are, so the gate latches when it wakes, before it reads them.
+- **A late message extends a timeout by its delay**, at most to twice its length: 1.0 s for the supervisor, 0.6 s for commands. A longer delay is a silence.
 - **Queues have depth 1**, except for the stop signal: there a "stop" must not be overwritten by a later "no stop" before it was read.
 - **It starts latched.** So a restart can never release a stop, and there is no latch file that could be lost or deleted.
-- **Silence of the command stream does not latch.** Planners fall silent after every goal, and a gate that asked for a release
-  each time would soon be switched off. It takes 3 commands over 0.1 s to open again, so a backlog that arrives at once does not.
+- **Silence in motion latches, silence after zero does not.** The rule is the owner's: after a loss of authority nothing moves again without a deliberate release. A goal that ends normally
+  ends with zero (Nav2 does this by default), and the next goal needs no release. A teleoperation node that just stops sending latches the gate; it must send a zero last.
+  It takes 3 commands over 0.1 s to open again, so a backlog that arrives at once does not.
 - **On closing it sends stops** at 20 Hz for 1 s, again to a driver that connects later, and then nothing. Endless `StopMove`
   requests would fight a person who takes over with the robot's own remote control.
-- **If the gate dies or freezes**, the watcher sends the stops 0.3 s after the last heartbeat. A gate that was frozen latches when it
-  wakes, before it reads its queues. If the watcher dies, the gate latches. Neither failure goes unnoticed while driving.
+- **If the gate dies or freezes**, the watcher sends the stops 0.3 s after the last heartbeat. If the watcher dies, the gate latches, unless another one takes over within 0.5 s. The watcher is bound to one gate process, and the gate
+  accepts only a watcher that names it. A watcher that hears no gate for 1 s after its own start sends the stops too, because a gate may have died or frozen in motion before that.
+- **Topics and services are named after the output**, with relative names and remappings resolved, so gates for different outputs do not hear each other.
 - **Time** is `CLOCK_BOOTTIME`: it never steps, and it counts the time a computer was suspended. Both processes poll with `take()`
   and use no executor, because Cyclone DDS 0.10 sleeps through a step back of the wall clock.
 - **One instance** of each per output on a computer. The kernel holds the name and frees it when the process dies. Two gates share no state: there is none on disk, and a
@@ -70,16 +72,16 @@ The gate passes a command only while **all** of this holds:
 
 ### Releasing
 
-`ros2 run helix_gate helix_gate_release` shows the causes, asks, and calls `/helix_gate/release` with the token it showed.
+`ros2 run helix_gate helix_gate_release [OUTPUT]` shows the causes, asks, and calls `OUTPUT/helix_gate/release` with the token it showed.
 
 - The token changes with every new cause and every restart, and works once. A repeated or late release, or one for a stop the
   operator has not seen, is refused.
-- It is refused until everything above has been well for 0.5 s, **and while anything still commands motion.** A release permits
+- It is refused until everything above has been well for 1 s, **and while anything still commands motion**, whatever else is wrong with those commands. A release permits
   motion, it must not start it. Cancel the goal, release, send a new goal.
 - A `SAFE_STOP` of HELIX must be released in HELIX first ([command_safety.md](command_safety.md)); then the gate.
 - The token is not a password. Anyone on the ROS graph can call the service. Access control needs SROS 2.
 
-**The person has priority.** `/helix_gate/stop` (`std_srvs/Trigger`) latches at once. The remote control and the physical stop do
+**The person has priority.** `OUTPUT/helix_gate/stop` (`std_srvs/Trigger`) latches at once. The remote control and the physical stop do
 not pass through the gate. Driving by ROS teleop does, and is blocked like any other command: with HELIX dead, use the remote.
 
 ## Interface
@@ -89,8 +91,8 @@ not pass through the gate. Driving by ROS teleop does, and is blocked like any o
 | in | `input`, default `/cmd_vel_in` | `geometry_msgs/Twist`, any QoS, at least 10 Hz |
 | in | `/helix/stop` | `std_msgs/Bool`, reliable, at least 5 Hz. `true`, or silence, means stop |
 | out | `output`, default `/cmd_vel` | `Twist`; or `unitree_api/Request` with `output_type:=unitree_sport`: `Move` and `StopMove` only, never `Damp` |
-| out | `/helix_gate/state`, `/helix_gate/watch` | `helix_msgs/GateState`, `GateWatch` |
-| service | `/helix_gate/release`, `/helix_gate/stop` | `helix_msgs/ReleaseStop`, `std_srvs/Trigger` |
+| out | `OUTPUT/helix_gate/state`, `.../watch` | `helix_msgs/GateState`, `GateWatch` |
+| service | `OUTPUT/helix_gate/release`, `.../stop` | `helix_msgs/ReleaseStop`, `std_srvs/Trigger` |
 
 Any supervisor that sends the `Bool` heartbeat can be used in place of HELIX. An *observing* HELIX, as in `go2_orin.spec`, sends none, so the
 gate can never be released with it: a GO2 needs an acting supervisor before it can use this. `Gate`, `Watch` and `StopBurst` in `gate.hpp` have no ROS
@@ -114,7 +116,7 @@ In a healer spec use `command /cmd_vel_in twist_mux`, not `/cmd_vel`: the watche
 | The gate alone | If it dies, a driver that keeps the last command moves for ever. An automatic restart helps only when something restarts it, and not at all against a freeze. |
 | Only a watchdog on `/cmd_vel` | Covers silence, but not a stop that is released because HELIX has gone. |
 | Release by itself when HELIX is healthy again | It is the failure this work is meant to remove. |
-| A new heartbeat with sequence number and time stamp | Not needed. The middleware already sends the writer's id and the time of sending. |
+| A new heartbeat with sequence number and time stamp | Not needed. The writer's id tells one supervisor process from the next, and a time of sending needs clocks that agree. |
 | Real-time priority inside the gate | Left to the service file. It shortens stalls and does not bound them. |
 
 **What would replace it:** a driver, or firmware, with a verified command timeout and a latched stop of its own.
@@ -131,54 +133,55 @@ In a healer spec use `command /cmd_vel_in twist_mux`, not `/cmd_vel`: the watche
   robot keeps its last command although the gate is latched (measured, case "nothing reaches the driver"). Repeating for ever would
   close this and would fight the remote control; check 3 below decides.
 - **Another publisher on the driver's topic.** On a GO2 the robot has several of its own on `/api/sport/request`. The gate can only close itself.
-- **Old commands that some process sends again at a normal rate.** They were sent just now, so they look new.
+- **Old commands that some process sends again at a normal rate**, if it takes over without a gap. They were sent just now, so they look new. After a gap of 0.3 s in motion the gate is latched.
 - **A supervisor that is alive and wrong.** `false` is believed.
-- **Delay before the last sender.** `twist_mux` sends a new message for each it receives, so the gate sees the age since the mux, not since navigation.
+- **A driver that is not connected.** After a restart the middleware needs time to connect it, and until then nobody can stop a robot that keeps its last command. The same holds for a restarted gate or watcher that has to stop it. Usually this takes
+  milliseconds; with Fast DDS it took 2 to 3 s in a few runs.
+- **One old command when the gate wakes.** A gate that is frozen in the few microseconds between its last look at the clock and the sending sends that one command on waking, and the stop right
+  after it. A process test forces it: one command, never more. By itself it did not happen in 1500 freezes at
+  random moments (`eval/gate/results/freeze_rate.json`), so the rate is below about 0.2 % per freeze.
 - **Commands that are fresh and dangerous.** The gate checks no speed limits and no obstacles.
 
 ## Before and after, under identical faults
 
 Software, injected faults, real processes and the real `twist_mux` 4.3.0; navigation, supervisor and driver are stand-ins. Criteria and time limits were
-[fixed first](../preregistration/stop-enforcement.md). 1083 runs at commit `27ba0ea`: 3 per case, architecture and middleware (Fast DDS, Cyclone DDS), on a loaded desktop.
+[fixed first](../preregistration/stop-enforcement.md). 1704 runs at commit `39ce68b`: 3 per case, architecture and middleware (Fast DDS, Cyclone DDS), in a private network, on a shared desktop. This is the fourth
+comparison; what was wrong with the earlier ones is in the same file.
 
-`main` is HELIX v1, zeros through the mux. `lock` is v3 before this, `/helix/stop` as a mux lock. Navigation wants to drive throughout.
-Two drivers: **hold** keeps the last command for ever, **deadman** goes to zero after 0.5 s. Worst run of each cell:
+`main` is HELIX v1, zeros through the mux. `lock` is v3 before this, `/helix/stop` as a mux lock. `gate` is with the gate; it was also run with Unitree requests as output (`sport`), with the same results. Navigation
+wants to drive throughout. **hold** keeps the last command for ever, **deadman** goes to zero after 0.5 s. Worst run of each cell:
 
 | Fault | main, hold | main, deadman | lock, hold | lock, deadman | gate, both drivers |
 |---|---|---|---|---|---|
-| Stop requested, no fault | 0.00 s | 0.00 s | never stops | 0.47 s | 0.01 s |
+| Stop requested, no fault | 0.01 s | 0.01 s | never stops | 0.48 s | 0.01 s |
 | During a stop, HELIX killed | drives again | drives again | never stops | 0.47 s | 0.01 s, stays |
 | ... HELIX restarted, stop forgotten | drives again | drives again | never stops | drives again | 0.01 s, stays |
-| ... HELIX alive but inactive | drives again | drives again | never stops | 0.48 s | 0.01 s, stays |
-| ... HELIX, gate and watcher restarted | - | - | - | - | 0.01 s, stays |
-| Driving, HELIX killed | never stops | never stops | never stops | 0.92 s | 0.47 s, stays |
+| ... HELIX alive but inactive | drives again | drives again | never stops | 0.47 s | 0.01 s, stays |
+| ... a second HELIX says "no stop", the first dies | drives again | drives again | never stops | drives again | 0.01 s, stays |
+| Driving, HELIX killed | never stops | never stops | never stops | 1.01 s | 0.51 s, stays |
 | Driving, HELIX restarted | never stops | never stops | never stops | drives again | 0.51 s, stays |
-| Driving, navigation killed | never stops | 0.49 s | never stops | 0.47 s | 0.31 s |
-| ... and 50 old commands arrive | never stops | drives again | never stops | drives again | 0.28 s, stays |
-| ... while `twist_mux` is frozen for 2 s | never stops | drives again | never stops | 0.47 s | 0.28 s, stays |
-| Driving, `twist_mux` killed | never stops | 0.47 s | never stops | 0.47 s | 0.29 s |
-| Driving, the stop signal is kept back 2 s | 2.01 s | 2.01 s | never stops | 0.92 s | 0.49 s |
-| Driving, gate killed / frozen | - | - | - | - | 0.31 s, stays |
-| Driving, gate frozen, navigation and HELIX die | - | - | - | - | 0.31 s, stays |
-| Driving, watcher killed / frozen | - | - | - | - | 0.50 s, stays |
-| Driving, driver restarted | drives on | drives on | drives on | drives on | 0.03 s, stays |
+| Driving, navigation killed | never stops | 0.50 s | never stops | 0.47 s | 0.31 s, stays |
+| ... and 50 old commands arrive | never stops | drives again | never stops | drives again | 0.31 s, stays |
+| ... while `twist_mux` is frozen for 2 s | never stops | drives again | never stops | drives again | 0.31 s, stays |
+| Driving, `twist_mux` killed | never stops | 0.50 s | never stops | 0.50 s | 0.31 s, stays |
+| Driving, the stop signal is kept back 2 s | 2.01 s | 2.01 s | never stops | 0.97 s | 0.51 s, stays |
+| Driving, HELIX dies, its last signal is 0.4 s late | - | - | never stops | 1.42 s | 0.96 s, stays |
+| Driving, gate killed or frozen | - | - | - | - | 0.31 s, stays |
+| Driving, watcher killed or frozen | - | - | - | - | 0.51 s, stays |
+| Driving, watcher and gate both down, watcher restarted | - | - | - | - | 1.02 s, **3.01 s in one run** |
 
 "Never" means until the run ended, 4.5 to 5.5 s later. "Stays" means no motion until a release, with navigation still commanding. "Never stops" in the `lock, hold` column has one cause: a locked
-mux is silent, and this driver ignores silence. All cases: [`eval/gate/results/report.md`](../../eval/gate/results/report.md).
+mux is silent, and this driver ignores silence. The baselines never promised to stay still after navigation or the mux returns. All cases: [`report.md`](../../eval/gate/results/report.md).
 
-- **All 417 covered runs of the `gate` arm met the criteria**, with both drivers, including the recovery: no motion before a release, a release refused while navigation commands motion, and
-  motion after a neutral command and a release. Most baseline failures above are repeated in all 6 runs of their case. The baselines were not designed for these criteria: the 0.35 s allowed for a stop
-  is shorter than a 0.5 s deadman, so read the table, not a pass count, for them.
-- **Oldest command acted on** where driving was allowed: 0.31 s after a failure of navigation or the mux, against 2.2 s in the same cases with the hold driver before.
-- **Two supervisors**, of which the one that asked for the stop dies while the other says "no stop" (added later, 6 runs per architecture, [`report_two_supervisors.md`](../../eval/gate/results/report_two_supervisors.md)):
-  `main` drives again, `lock` drives again or never stops, the gate stays shut.
-- **A driver that wakes from a freeze** first works through its own queue. It acted on an old command for under 0.01 s before it reached the stop. The gate cannot prevent that.
-- **An earlier complete comparison missed the criterion in one of 375 runs** (commit `ad4c30c`): after six steps back of the clock with Cyclone DDS the release
-  tool did not find the gate. The robot stood still. Repeated alone it happened in 2 of 24 runs. Waiting longer did not help, a new process did, so the tool now makes a new participant
-  every 10 s: 0 of 60 runs, and 0 of 9 in the comparison above (`release_after_steps_*.jsonl.gz`). Why Cyclone DDS does this was not established.
-- **No middleware or clock caused a leak or a false stop.** No latch occurred in these cases. Clock steps are emulated for the test processes (`eval/gate/clock_step_shim.c`, checked by a test);
-  **no real clock was stepped.** Delivery stalls are made by a relay. No natural middleware stall was seen or is claimed.
-- **Starvation was mild.** One CPU shared with 20 busy loops, and stalls of 200 ms: Linux still ran these mostly idle processes in time.
+- **953 of 954 covered gate runs met the criteria.** In no run did the robot move again before a release. The miss: a watcher that was restarted while the gate was frozen stopped the robot 3.01 s after its own start; the limit was 1.75 s. It did not happen again in 80
+  repeats (`watcher_restart_repeat.json`). The likely cause, not shown for that run, is that Fast DDS sometimes needs 2 to 3 s to connect a process that has just started: a restarted driver once waited 2.5 s for its first message.
+- **Slowest stops without such a double fault:** 0.96 s when the last "no stop" was itself 0.4 s late, 0.56 s when the last command was 0.25 s late, 0.53 s when HELIX went silent, 0.31 s for commands and for the gate.
+- **Two faults at once** ([`report_pairs.md`](../../eval/gate/results/report_pairs.md)): 396 of 400 runs met the limits set beforehand. Two misses are the slow connection again (2.1 s and 2.9 s with Fast DDS, gate or watcher restarted).
+  In the other two the limit was wrong: a watcher that was replaced within 0.25 s, together with a driver that froze for 2 s, left nothing to latch for, and the robot went on with fresh commands.
+- **No false stop** in the cases where driving is allowed (150 runs), among them clocks that are 30 ms ahead or 0.2 s behind, steps of the clock, stalls of 200 ms and a subscriber that joins.
+- **Clock steps are emulated** for the test processes (`eval/gate/clock_step_shim.c`, checked by a test); **no real clock was stepped.** Delivery stalls are made by a relay and attributed to nothing else. Starvation was mild: one CPU
+  shared with 20 busy loops, and Linux still ran these mostly idle processes in time.
+- **After steps back of the clock with Cyclone DDS** a new process sometimes never finds the gate (2 of 24 runs with an earlier release tool). The tool now makes a new participant every 10 s (0 of 60 runs, `release_after_steps_*.jsonl.gz`). The cause was not established.
 
 ### What it costs
 
@@ -186,18 +189,19 @@ mux is silent, and this driver ignores silence. All cases: [`eval/gate/results/r
 
 | | main | lock | gate |
 |---|---|---|---|
-| Command latency, navigation to driver, median | 1.2 to 1.5 ms | 1.1 to 1.2 ms | 3.6 to 5.3 ms |
-| ... worst | 15.0 ms | 14.1 ms | 21.4 ms |
-| CPU, gate and watcher, % of one desktop core | - | - | 0.53 and 0.30 |
-| False stops in 15 min of driving | 0 | 0 | 0 |
+| Command latency, navigation to driver, median | 0.9 to 1.3 ms | 1.2 to 1.3 ms | 2.6 to 4.5 ms |
+| ... worst | 24.6 ms | 21.3 ms | 38.7 ms |
+| CPU, gate and watcher, % of one desktop core | - | - | up to 0.9 and 0.6 |
+| False stops in 15 min of driving | 0 | 0 | 0, and 0 with Unitree requests |
 
-Every fault case in which driving stays allowed also ran without a latch (87 runs). 15 min on a desktop say little about hours on a robot computer. The price that
-users will notice is another one: a release after every start, and after every restart of HELIX, the gate or the driver.
+15 min on a desktop say little about hours on a robot computer. The price that users will notice is another one: a release after every start, after every restart of HELIX, the gate or the driver, and
+whenever commands stop in motion for 0.3 s.
 
 ```bash
-python3 eval/gate/matrix.py --out matrix.jsonl --repeat 3                                      # about 45 min
-python3 eval/gate/matrix.py --out normal.jsonl --repeat 5 --case "cruise, no fault" --length 60
-python3 eval/gate/matrix.py --out two.jsonl --repeat 3 --case "second supervisor"
+python3 eval/gate/matrix.py --jobs 4 --repeat 3 --out matrix.jsonl                             # about 65 min
+python3 eval/gate/matrix.py --jobs 4 --pairs --repeat 1 --out pairs.jsonl
+python3 eval/gate/matrix.py --jobs 4 --repeat 5 --case "cruise, no fault" --length 60 --out normal.jsonl
+python3 eval/gate/matrix.py --jobs 4 --freeze-rate 1500 --out freeze_rate.json
 python3 eval/gate/report.py eval/gate/results/matrix.jsonl.gz                                  # regenerates report.md
 ```
 
