@@ -23,7 +23,7 @@ def generate_launch_description():
         DeclareLaunchArgument("input", default_value="/cmd_vel_in"),
         DeclareLaunchArgument("output", default_value="/cmd_vel"),
         DeclareLaunchArgument("output_type", default_value="twist", description="twist, or unitree_sport"),
-        DeclareLaunchArgument("driver_node", default_value="", description="driver's node name; its restart then latches"),
+        DeclareLaunchArgument("driver_node", description="required: the driver's node name, so that its restart latches; or none"),
         Node(executable="helix_gate", parameters=[{**out, "input": text("input"), "driver_node": text("driver_node")}], **keep),
         Node(executable="helix_gate_watch", parameters=[out], **keep),
     ])

@@ -32,7 +32,11 @@ int main(int argc, char** argv) try {
   const auto input = resolved(*n, n->declare_parameter<std::string>("input", "/cmd_vel_in"));
   const auto output = resolved(*n, n->declare_parameter<std::string>("output", "/cmd_vel"));
   const auto type = n->declare_parameter<std::string>("output_type", "twist");
-  const auto driver_node = n->declare_parameter<std::string>("driver_node", "");
+  // Required: without it a restarted driver would get motion that nobody released for it. "none" gives that up knowingly,
+  // for a driver that has no ROS node name, such as the robot itself.
+  auto driver_node = n->declare_parameter<std::string>("driver_node", "");
+  if (driver_node.empty()) throw std::invalid_argument("driver_node must name the driver's node, or be \"none\"");
+  if (driver_node == "none") driver_node.clear();
   c.validate();
   if (input == output) throw std::invalid_argument("input and output must differ");
   const SingleInstance only("gate" + output);
@@ -51,7 +55,7 @@ int main(int argc, char** argv) try {
   auto release = n->create_service<Release>(own(output, "release"), [](Release::Request::SharedPtr, Release::Response::SharedPtr) {});
   auto stop = n->create_service<Trigger>(own(output, "stop"), [](Trigger::Request::SharedPtr, Trigger::Response::SharedPtr) {});
   if (driver_node.empty())
-    RCLCPP_WARN(n->get_logger(), "driver_node is not set: a restarted driver will not be noticed");
+    RCLCPP_WARN(n->get_logger(), "driver_node is none: a restarted driver will not be noticed");
 
   uint64_t stops = 0, seq = 0, driver_id = 0;
   size_t receivers = 0;
@@ -66,7 +70,7 @@ int main(int argc, char** argv) try {
 
     // Everything that can stop goes before the commands.
     for (std_msgs::msg::Bool m; sup->take(m, info);) gate.supervisor(boot_ns(), source_of(info), m.data);
-    for (helix_msgs::msg::GateWatch m; wat->take(m, info);) gate.watch(boot_ns(), m.gate, m.boot_ns, m.fired);
+    for (helix_msgs::msg::GateWatch m; wat->take(m, info);) gate.watch(boot_ns(), m.epoch, m.gate, m.boot_ns, m.fired);
     rmw_request_id_t id;
     for (Trigger::Request q; stop->take_request(q, id);) {
       gate.operator_stop(boot_ns());

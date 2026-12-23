@@ -115,9 +115,9 @@ def main():
 
 
 def failures(rows, counted):
-    late = sorted(r["driver_connected_after_s"] for r in rows if "driver_connected_after_s" in r)
+    late = sorted(r["driver_connected_after_s"] for r in rows if "driver_connected_after_s" in r and r["arm"] in GATES)
     if late:
-        print(f"\nA restarted driver heard its first message after {late[len(late) // 2]} s (median), {late[-1]} s (worst of {len(late)}). "
+        print(f"\nWith the gate, a restarted driver heard its first message after {late[len(late) // 2]} s (median), {late[-1]} s (worst of {len(late)}). "
               "Until then nothing can stop it, or a robot that keeps its last command.")
     print(f"\nSet-ups that never reached steady driving and were repeated: {sum(len(r['setup_errors']) for r in rows)}. Runs that never started: "
           f"{sum('hold' not in r for r in rows)}.")

@@ -9,8 +9,9 @@
 // A command stream that ends with zero only closes the gate: a new steady stream opens it again. Everything else
 // latches it, a stream that breaks off in motion included, and only release() with the current token opens it.
 //
-// No sender's clock is used, because it need not agree with this one. A message counts from its arrival, so a message
+// No sender's clock is used, because it need not agree with this one. A message counts from its arrival, so one message
 // that was delayed on the way, by less than the timeout, extends that timeout by its delay: at most to twice its length.
+// A delay that grows slowly over many messages is not noticed, and has no such bound.
 #pragma once
 
 #include <cstdint>
@@ -48,6 +49,7 @@ enum Cause : uint32_t {
   kCommandConflict = 1u << 10,   // two sources command at once
   kOperator = 1u << 11,
   kCommandsLost = 1u << 12,      // the commands broke off while they asked for motion
+  kWatchChanged = 1u << 13,      // another watcher process took over
 };
 std::string names(uint32_t causes);
 
@@ -57,8 +59,8 @@ class Gate {
 
   // Inputs. Feed stops before commands. `source` identifies the sending process (its DDS writer).
   void supervisor(Ns now, uint64_t source, bool stop);
-  // `gate` is the epoch of the gate that the watcher watches. Any other than this one does not count.
-  void watch(Ns now, uint64_t gate, Ns sent, bool fired);
+  // `source` is the watcher process, `gate` the epoch of the gate that it watches. Any other than this one does not count.
+  void watch(Ns now, uint64_t source, uint64_t gate, Ns sent, bool fired);
   void driver(Ns now, uint64_t identity);  // 0 = nobody receives the output
   void operator_stop(Ns now);
   // Feed every command that arrives, whatever is wrong with it: a release is refused while anything asks for motion.
@@ -90,7 +92,7 @@ class Gate {
   uint64_t latch_id_ = 0, stops_ = 0;
   bool passing_ = false, moving_ = false;  // moving_: the last command that was passed on asked for motion
   Ns last_run_;
-  uint64_t sup_source_ = 0, driver_ = 0, cmd_source_ = 0;
+  uint64_t sup_source_ = 0, driver_ = 0, cmd_source_ = 0, watch_source_ = 0;
   bool sup_seen_ = false, watch_seen_ = false, driver_known_ = false;
   Ns sup_last_ = 0, sup_ok_since_ = -1, watch_last_ = 0, watch_ok_since_ = -1;
   Ns cmd_last_ = 0, run_start_ = 0, motion_last_ = 0;

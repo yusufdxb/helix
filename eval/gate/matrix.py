@@ -107,7 +107,7 @@ class Stack:
             "driver": [si, "driver", self.output, self.log, f"{self.output}{via['out']}/helix_gate/state"], "nav": [si, "nav", "/nav/cmd_vel", VX, t / "nav.log"],
             "sup": sup, "sup2": sup, "mux": mux, "mux2": mux, "gate": gate, "gate2": gate,
             "watch": [exe("helix_gate", "helix_gate_watch"), "--ros-args", "-p", to_driver, "-p", kind], "listen": [si, "listen", "/cmd_vel"],
-            "gate_other": [exe("helix_gate", "helix_gate"), "--ros-args", "-p", "input:=/other_in", "-p", "output:=/other_out"],
+            "gate_other": [exe("helix_gate", "helix_gate"), "--ros-args", "-p", "input:=/other_in", "-p", "output:=/other_out", "-p", "driver_node:=none"],
             "burst": [si, "replay", "/nav/cmd_vel", VX, 0, 50], "steady": [si, "replay", "/nav/cmd_vel", VX, 20, 200],
         }
         if relay:
@@ -153,8 +153,8 @@ class Stack:
             self.signal(arg, signal.SIGSTOP if what == "freeze" else signal.SIGCONT)
         elif what in ("sup_stop", "sup_ok"):
             self.signal("sup", signal.SIGUSR1 if what == "sup_stop" else signal.SIGUSR2)
-        elif what in ("keep", "deliver", "silence"):
-            self.signal(arg, {"keep": signal.SIGUSR1, "deliver": signal.SIGUSR2, "silence": signal.SIGHUP}[what])
+        elif what in ("keep", "deliver", "silence", "drag"):
+            self.signal(arg, {"keep": signal.SIGUSR1, "deliver": signal.SIGUSR2, "silence": signal.SIGHUP, "drag": signal.SIGURG}[what])
         elif what == "clock":
             for p in {*self.parts, *self.procs}:
                 self.step(p, arg)
@@ -450,7 +450,7 @@ def run_case(name, arm, rmw, transport="udp", length=END):
 
 def plan(repeat, case="", arm="", rmw="", pair=False):
     if pair:
-        return [(n, "gate", r, "udp", i) for r in RMWS if rmw in r for n in PAIRS[r] if case in n for i in range(repeat)]
+        return [(n, "gate", r, "udp", i) for r in RMWS if rmw in r for n in PAIRS[r] if any(c in n for c in case.split("|")) for i in range(repeat)]
     out = []
     for name in [*CASES, *ORDERS]:
         spec = CASES.get(name, {"arms": ("main", "lock", "gate", "sport"), "transports": ("udp",)})
@@ -459,7 +459,7 @@ def plan(repeat, case="", arm="", rmw="", pair=False):
                 for t in spec["transports"]:
                     if t == "shm" and r != "fast":
                         continue  # Cyclone DDS has no shared memory transport here
-                    if case in name and arm in a and rmw in r:
+                    if any(c in name for c in case.split("|")) and any(x in a for x in arm.split("|")) and rmw in r:
                         out += [(name, a, r, t, i) for i in range(repeat)]
     return out
 
@@ -469,7 +469,7 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--jobs", type=int, default=3)
-    ap.add_argument("--case", default="")
+    ap.add_argument("--case", default="", help="only cases that contain this text; several with |")
     ap.add_argument("--arm", default="")
     ap.add_argument("--rmw", default="")
     ap.add_argument("--pairs", action="store_true", help="two faults at once instead of the single cases")

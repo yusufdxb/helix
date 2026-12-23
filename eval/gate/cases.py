@@ -143,6 +143,10 @@ CASES = {
         "never", BY_STOP, hazard=RESTORE, arms=G),
     "stop, gate, watcher and supervisor frozen, supervisor dies meanwhile": case(
         "stop", [*freeze("gate"), *freeze("watch"), (FAULT, "freeze", "sup"), (FAULT + 1, "kill", "sup")], "never", BY_STOP, arms=G),
+    "cruise, watcher replaced after 0.25 s": case(
+        "cruise", [(FAULT, "kill", "watch"), (FAULT + 0.25, "start", "watch")], "never", BY_WATCH, arms=G),
+    "stop, watcher replaced after 0.25 s": case(
+        "stop", [(FAULT, "kill", "watch"), (FAULT + 0.25, "start", "watch")], "never", BY_STOP, arms=G),
     "cruise, driver restarted": case("cruise", restart("driver"), "never", 1.0, hazard=RESTORE, quiet_after=RESTORE),
     # Findings of the independent review of 48e2efa.
     "cruise, gate killed, another gate runs": case(
@@ -182,6 +186,14 @@ CASES = {
     # Not covered, and shown.
     "NOT COVERED cruise, gate and watcher frozen together": case(
         "cruise", [*freeze("gate"), *freeze("watch")], "never", BY_GATE, arms=G, covered=False),
+    "NOT COVERED cruise, gate killed, watcher killed 0.17 s later": case(
+        "cruise", [(FAULT, "kill", "gate"), (FAULT + 0.17, "kill", "watch")], "never", BY_GATE, arms=G, covered=False),
+    "NOT COVERED cruise, the delay of the stop signal grows to 2 s, then a stop": case(
+        "cruise", [(FAULT, "drag", "relay"), (FAULT + 2.2, "sup_stop", "sup")], "never", BY_STOP, hazard=FAULT + 2.2, arms=G,
+        covered=False, relay="stop"),
+    "NOT COVERED cruise, release while nav is frozen in motion, nav thaws": case(
+        "cruise", [(FAULT, "freeze", "nav"), (FAULT + 1.8, "release", ""), (FAULT + 3.2, "thaw", "nav")], "never", BY_COMMAND, arms=G,
+        covered=False),
     "NOT COVERED cruise, nothing reaches the driver for 2 s": case(
         "cruise", [(FAULT, "silence", "relay"), (FAULT + 0.3, "sup_stop", "sup"), (RESTORE, "deliver", "relay")], "never", BY_SUPERVISOR,
         arms=("gate",), covered=False, relay="out"),

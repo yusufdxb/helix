@@ -22,7 +22,7 @@ struct World {
   Ns now = 1000 * kMs;
   Gate g{cfg, 7, now};
   bool sup = true, stop = false, watch = true, fired = false, nav = true, motion = false;
-  uint64_t sup_id = 1, nav_id = 10, driver = 5;
+  uint64_t sup_id = 1, nav_id = 10, driver = 5, watch_id = 20;
   int passed = 0;
 
   void run(int ms) {
@@ -31,7 +31,7 @@ struct World {
       const Ns t = now / (10 * kMs);
       g.tick(now);
       if (sup && t % 10 == 0) g.supervisor(now, sup_id, stop);
-      if (watch && t % 5 == 0) g.watch(now, 7, now, fired);
+      if (watch && t % 5 == 0) g.watch(now, watch_id, 7, now, fired);
       if (t % 20 == 0) g.driver(now, driver);
       if (nav && t % 5 == 0) passed += g.command(now, nav_id, true, !motion) && motion;
     }
@@ -98,6 +98,24 @@ TEST(Gate, RestartedSupervisorIsNotTrusted) {
   w.sup_id = 2;  // at once, without a gap
   w.expect_shut(kSupervisorChanged);
   w.arm();
+}
+
+TEST(Gate, AReplacedWatcherLatchesAndTheNewOneWorksAfterARelease) {
+  World w;
+  w.arm();
+  w.watch_id = 21;  // at once, without a gap
+  w.expect_shut(kWatchChanged);
+  w.arm();
+  w.run(3000);
+  EXPECT_FALSE(w.g.latched());
+}
+
+TEST(Gate, TwoWatchersCanNeverBeReleased) {
+  World w;
+  w.arm();
+  w.motion = false;
+  for (int i = 0; i < 30; ++i) w.watch_id = 20 + i % 2, w.run(100);
+  EXPECT_NE(w.release().find("not steady"), std::string::npos);
 }
 
 TEST(Gate, TwoSupervisorsCanNeverBeReleased) {
@@ -188,7 +206,7 @@ TEST(Gate, AWatcherOfAnotherGateDoesNotCount) {
   World w;
   w.arm();
   w.watch = false;
-  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, 8, w.now, false), w.g.watch(w.now, 0, w.now, false);
+  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, 20, 8, w.now, false), w.g.watch(w.now, 20, 0, w.now, false);
   w.expect_shut(kWatchLost);
 }
 
@@ -233,7 +251,7 @@ TEST(Gate, OldWatcherHeartbeatsDoNotCount) {
   w.arm();
   w.watch = false;
   const Ns sent = w.now;
-  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, 7, sent, false);
+  for (int i = 0; i < 100; ++i) w.run(10), w.g.watch(w.now, 20, 7, sent, false);
   w.expect_shut(kWatchLost);
 }
 
@@ -292,7 +310,7 @@ TEST(Gate, RandomFaultsNeverPassWithoutARelease) {
   World w;
   w.arm();
   for (int i = 0; i < 2000; ++i) {
-    switch (r() % 8) {
+    switch (r() % 9) {
       case 0: w.stop = true, w.run(150), w.stop = false; break;
       case 1: w.sup = false, w.run(700), w.sup = true; break;
       case 2: w.watch = false, w.run(700), w.watch = true; break;
@@ -301,6 +319,7 @@ TEST(Gate, RandomFaultsNeverPassWithoutARelease) {
       case 5: w.g.operator_stop(w.now); break;
       case 6: ++w.driver, w.run(250); break;
       case 7: w.g.command(w.now, 10, false, false); break;
+      case 8: ++w.watch_id, w.run(100); break;
     }
     ASSERT_TRUE(w.g.latched());
     w.passed = 0;

@@ -19,7 +19,7 @@ void Config::validate() const {
 std::string names(uint32_t c) {
   static constexpr const char* kNames[] = {"start", "supervisor_stop", "supervisor_lost", "supervisor_changed",
       "watch_lost", "watch_fired", "no_driver", "driver_changed", "paused", "bad_command", "command_conflict", "operator",
-      "commands_lost"};
+      "commands_lost", "watch_changed"};
   std::string out;
   for (size_t i = 0; i < std::size(kNames); ++i)
     if (c & (1u << i)) out += (out.empty() ? "" : ",") + std::string(kNames[i]);
@@ -82,11 +82,13 @@ void Gate::supervisor(Ns now, uint64_t source, bool stop) {
   else if (sup_ok_since_ < 0) sup_ok_since_ = now;
 }
 
-void Gate::watch(Ns now, uint64_t gate, Ns sent, bool fired) {
+void Gate::watch(Ns now, uint64_t source, uint64_t gate, Ns sent, bool fired) {
   tick(now);
   if (gate != epoch_) return;
   if (!cfg_.need_watch || now - sent > cfg_.watch_timeout || sent > now) return;  // old, or not from this computer
-  if (!watch_seen_ || sent > watch_last_) watch_last_ = sent;
+  if (watch_seen_ && source != watch_source_) event(kWatchChanged), watch_ok_since_ = -1;
+  if (source != watch_source_ || sent > watch_last_) watch_last_ = sent;
+  watch_source_ = source;
   watch_seen_ = true;
   set(kWatchLost, false);
   set(kWatchFired, fired);

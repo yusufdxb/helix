@@ -5,12 +5,14 @@
 //   gate_standin recover TOPIC LOG    zeros at 20 Hz while stopped (HELIX on main). Same signals; forgets on restart
 //   gate_standin replay TOPIC VX HZ N N old commands, HZ=0: all at once
 //   gate_standin relay twist|bool IN OUT  passes messages on. SIGUSR1: keeps them back, SIGUSR2: delivers all of
-//                                     them at once and goes on, SIGHUP: loses them
+//                                     them at once and goes on, SIGHUP: loses them,
+//                                     SIGURG: delays them, by 1 s more for every second, up to 2 s
 //   gate_standin listen TOPIC         one more subscriber, such as a recorder
 //   gate_standin driver TOPIC LOG [STATE]  STATE: the gate's state topic. If TOPIC ends in "request", the driver is a Unitree
 //                                     robot and every api id other than Move and StopMove is logged as X. It what a driver receives, and the gate's state.
 // Every Twist carries its send time (CLOCK_BOOTTIME, s) in linear.z and its process id in angular.x, so the
 // receiver can tell the age and origin of the command it acts on. Zeros of the gate carry neither.
+#include <algorithm>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
@@ -32,12 +34,23 @@ static void relay(rclcpp::Node& n, const std::string& in, const std::string& out
   auto s = n.create_subscription<M>(in, rclcpp::QoS(200).reliable(), [](typename M::ConstSharedPtr) {});
   rclcpp::MessageInfo info;
   std::vector<M> kept;
+  std::vector<helix_gate::Ns> due;  // only for SIGURG
+  helix_gate::Ns since = 0;
   for (helix_gate::Pace pace(500); rclcpp::ok(); pace.wait()) {
     for (M m; s->take(m, info);)
-      if (g_sig != 3) kept.push_back(m);
+      if (g_sig != 3) {
+        const auto now = boot_ns();
+        if (g_sig == 4 && !since) since = now;
+        kept.push_back(m);
+        due.push_back(g_sig == 4 ? now + std::min<helix_gate::Ns>(now - since, 2000 * helix_gate::kMs) : now);
+      }
     if (g_sig == 1) continue;
+    if (g_sig == 4) {
+      while (!due.empty() && due.front() <= boot_ns()) p->publish(kept.front()), kept.erase(kept.begin()), due.erase(due.begin());
+      continue;
+    }
     for (const auto& m : kept) p->publish(m);
-    kept.clear();
+    kept.clear(), due.clear();
   }
 }
 
@@ -47,6 +60,7 @@ int main(int argc, char** argv) {
   std::signal(SIGUSR1, [](int) { g_sig = 1; });
   std::signal(SIGUSR2, [](int) { g_sig = 2; });
   std::signal(SIGHUP, [](int) { g_sig = 3; });
+  std::signal(SIGURG, [](int) { g_sig = 4; });
   rclcpp::init(1, argv);
   auto n = std::make_shared<rclcpp::Node>("standin_" + role, helix_gate::fixed_options());
   const auto open_log = [&](const std::string& p) {

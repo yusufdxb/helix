@@ -81,3 +81,16 @@ behaviour, so everything is run again, for all arms, in a private network namesp
 **Runs:** 3 per case, arm and middleware; 5 of 60 s without a fault; the pairs once per middleware; 1500 freezes. 4 at a time.
 
 **Known before:** every case was tried once with the `sport` arm and Cyclone DDS, and a few pairs with Fast DDS, to debug them. All met the criteria except the one described above.
+
+## After the fourth comparison: a stricter criterion for the watcher
+
+Made **after** the independent review of `530767e` and after its results were known. The owner's rule is strict: when a required safety component dies, the robot stays stopped until a
+person releases it. The gate tolerated a watcher that was replaced within 0.5 s. It now latches whenever another watcher process takes over.
+- New `never` cases: the watcher is replaced after 0.25 s, while driving and during a stop. Limit while driving 0.75 s, as for a lost watcher.
+- In the pairs, a replaced watcher now always counts as a loss. The four misses of the fourth comparison stay failures of the code at `39ce68b`; for two of them, a replaced watcher and a frozen driver, it
+  let the robot go on.
+- `driver_node` is now required.
+- Three cases that are not covered were added, to show them: gate and watcher killed 0.17 s apart, a delay that grows slowly, and a release while navigation is frozen in motion.
+
+**Run again:** every case with the watcher, every start-up order and driving without a fault, for `gate` and `sport`, 3 per middleware; all 400 pairs. The rest of the fourth comparison is not repeated: without a watcher fault the gate decides as before.
+Each new case was tried once with Fast DDS.

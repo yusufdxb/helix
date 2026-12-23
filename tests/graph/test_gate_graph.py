@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from conftest import HERE, Shim, exe
 from geometry_msgs.msg import Twist
-from helix_msgs.msg import GateState
+from helix_msgs.msg import GateState, GateWatch
 from rclpy.utilities import get_rmw_implementation_identifier
 from std_msgs.msg import Bool, String
 
@@ -31,7 +31,7 @@ RMW = "cyclone" if get_rmw_implementation_identifier() == "rmw_cyclonedds_cpp" e
 FAULTS = ["stop, supervisor killed", "stop, supervisor restarted, forgot the stop", "stop, gate restarted",
           "cruise, nav killed, 50 old commands at once", "cruise, mux killed, then a stop", "cruise, supervisor restarted",
           "cruise, gate killed", "cruise, gate frozen 2 s", "cruise, watcher killed", "cruise, driver restarted",
-          "cruise, everything frozen 1 s", "stop, supervisor and gate restarted, stop forgotten", "cruise, supervisor goes inactive",
+          "cruise, everything frozen 1 s", "cruise, watcher replaced after 0.25 s", "stop, supervisor and gate restarted, stop forgotten", "cruise, supervisor goes inactive",
           "cruise, commands kept back, nav killed, then delivered", "stop, stop signal lost on the way",
           "stop, second supervisor says no stop, the first is killed",
           "cruise, gate frozen, nav and supervisor die meanwhile", "cruise, watcher frozen, gate dies meanwhile",
@@ -92,6 +92,8 @@ def own(what, output="/cmd_vel"):
 
 
 def gate(g, *params, name="helix_gate", env=None):
+    if name == "helix_gate" and not any(p.startswith("driver_node") for p in params):
+        params = (*params, "driver_node:=observer")  # the test's own node listens in place of a driver
     return g.run([exe("helix_gate", name), "--ros-args", *(x for p in params for x in ("-p", p))], name, env)
 
 
@@ -330,6 +332,51 @@ def test_finding_7_silence_in_motion_needs_a_release_and_silence_after_zero_does
     d.nav.send_signal(signal.SIGUSR2)
     graph.spin(2)
     assert d.out[-1][1] == 0 and "commands_lost" in d.rec[-1][1].causes
+
+
+def test_another_watcher_latches_without_a_missed_heartbeat(graph):
+    """The test speaks as a second, healthy watcher of this gate, so no silence is involved."""
+    d = Driving(graph)
+    pub = graph.node.create_publisher(GateWatch, own("watch"), 5)
+    graph.until(lambda: pub.get_subscription_count() == 1, 20, "the gate")
+
+    def latched():
+        now = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        pub.publish(GateWatch(epoch=1, seq=1, gate=d.rec[-1][1].epoch, boot_ns=now, fired=False))
+        return d.rec[-1][1].latched
+
+    graph.until(latched, 5, "the latch")
+    assert "watch_changed" in d.rec[-1][1].causes
+    graph.spin(0.2)
+    d.stopped(5)
+
+
+def test_a_replaced_watcher_needs_a_release_and_then_does_its_work(graph):
+    d = Driving(graph)
+    d.watch.kill()
+    d.watch.wait()
+    d.watch = watcher(graph, "gate_timeout_s:=2.0")
+    graph.until(lambda: d.rec[-1][1].latched, 15, "the latch")
+    graph.spin(0.2)
+    d.stopped(5)
+    d.nav.send_signal(signal.SIGUSR1)
+    released(graph, d.rec)
+    d.nav.send_signal(signal.SIGUSR2)
+    d.moving(10)
+    d.gate.kill()
+    d.stopped(8)
+
+
+def test_a_driver_must_be_named_or_given_up_knowingly(graph):
+    graph.watch("/cmd_vel", Twist, 10, lambda m: m.linear.x)
+    p = graph.run([exe("helix_gate", "helix_gate")], "unnamed")
+    graph.until(lambda: p.poll() is not None, 20, "refusal")
+    assert p.returncode == 1 and "driver_node" in p.log.read_text()
+    rec = states(graph)
+    gate(graph, "driver_node:=none")
+    watcher(graph)
+    standin(graph, "sup", "/helix/stop", graph.tmp / "sup.txt")
+    released(graph, rec)
 
 
 def test_finding_9_a_reader_without_a_name_gets_no_motion(graph, monkeypatch):
