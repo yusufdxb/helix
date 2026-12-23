@@ -1,0 +1,6 @@
+# Releases a latched gate. This is a check against stale and repeated requests, not a login:
+# whoever can call services on this ROS graph can release.
+string token      # GateState.token as it is now
+---
+bool released
+string message    # why not

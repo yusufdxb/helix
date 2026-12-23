@@ -1,0 +1,10 @@
+# The arbitration of HELIX v1 (branch main, src/helix_bringup/config/twist_mux.yaml): HELIX stops the robot by
+# sending zeros with a higher priority than navigation. Input for the "main" arm of eval/gate/matrix.py.
+twist_mux:
+  ros__parameters:
+    topics:
+      teleop: {topic: /teleop/cmd_vel, timeout: 0.5, priority: 200}
+      helix_recovery: {topic: /helix/cmd_vel, timeout: 0.5, priority: 100}
+      navigation: {topic: /nav/cmd_vel, timeout: 0.5, priority: 50}
+    locks:
+      unused: {topic: /helix/_twist_mux_unused_lock, timeout: 0.0, priority: 0}

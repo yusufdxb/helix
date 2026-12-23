@@ -101,6 +101,7 @@ finds everything healthy would release the mux.
 | Two healers | both assert stop while they see each other |
 | Two healers share a latch file and one stops, then dies | the other finds the file before its next heartbeat and latches the same stop. With separate files, or none, it does not: that stop is lost |
 | Latch file or its directory can no longer be checked | `SAFE_STOP stop_latch_file` |
+| Latch directory turns read-only, or its file system runs out of inodes | `SAFE_STOP stop_latch_file` in every healer that uses it, before any stop has to be recorded. Not noticed: other reasons for a failed write, such as a quota or an I/O error; then the stop holds only in the healer that raised it, and is lost if that one dies while another says `OK` |
 | Publishing `/helix/stop` fails or blocks | the consumer times out; another thread reports `heartbeat_stalled` to stderr and the event log |
 | Backup fails to start | `SAFE_STOP` |
 | Critical node starved by a node nobody will repair | `SAFE_STOP` after `window_s` |
@@ -120,6 +121,7 @@ not agree with this one.
 - After a stall of less than 0.5 s input is kept, so a message can be that much older than it looks.
 - A freeze delays detection by up to 1 s more. If freezes keep coming, the healer stays in `STARTING` and the monitor reports `NOT_RUNNING`
   once it has seen nothing for 3 s.
+- Stalls that stay under 0.5 s are not a freeze, but they slow HELIX down: with repeated stalls of 0.4 s, detection takes about 2 s.
 - One second is assumed to be enough to empty the queues of a running process. That is not proven for an overloaded machine.
 
 `twist_mux` has no such check: it stamps queued messages when it handles them. If it was frozen while HELIX died, an old "no stop" can

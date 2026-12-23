@@ -149,6 +149,27 @@ TEST(Mode, AFileThatCannotBeCheckedIsAStop) {
   }
 }
 
+TEST(Mode, ADirectoryThatCannotTakeAFileIsAStopForEveryHealer) {
+  // /sys takes no new files: not from a user, and not from root in a container, where it is mounted read-only.
+  const auto base = std::filesystem::temp_directory_path() / ("helix_mode_ro_" + std::to_string(::getpid()));
+  std::filesystem::create_directories(base / "real");
+  std::filesystem::create_directory_symlink(base / "real", base / "dir");
+  Mode a(false, (base / "dir/latch").string()), b(false, (base / "dir/latch").string());
+  a.ready(), b.ready();
+  EXPECT_EQ(a.refresh(), "");
+  EXPECT_FALSE(b.stop_asserted());
+  std::filesystem::remove(base / "dir");
+  std::filesystem::create_directory_symlink("/sys", base / "dir");
+  if (::access("/sys", W_OK) == 0) {
+    std::filesystem::remove_all(base);
+    GTEST_SKIP() << "/sys is writable here";
+  }
+  EXPECT_NE(b.refresh(), "");  // before any stop had to be written
+  EXPECT_TRUE(b.stop_asserted());
+  EXPECT_EQ(b.text(), "SAFE_STOP stop_latch_file");
+  std::filesystem::remove_all(base);
+}
+
 TEST(PauseClock, LeavesOutShortStallsButKeepsTheirInput) {
   PauseClock c(0.1);
   EXPECT_DOUBLE_EQ(c.now(0.1), 0.1);
