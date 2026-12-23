@@ -163,3 +163,13 @@ The standalone benchmarks isolate the detection logic from ROS 2 runtime effects
 ### External Validity
 
 The detection nodes have been tested against a narrow set of fault types: heartbeat timeout, Z-score threshold exceedance, and regex-matched log patterns. Generalization to fault types not represented in this set (hardware degradation, firmware errors, environmental interference, multi-node cascading failures) is not established. Similarly, the architecture has been developed and tested only within standard ROS 2 desktop environments; behavior on resource-constrained embedded platforms (Jetson Orin) and with non-standard DDS configurations is unknown.
+
+## What is open, summary
+
+- **Nothing outside the recovery node enforces a stop.** The heartbeat monitor reports its death, but no component acts on it. Independent stop enforcement is being built for version 3 and is not verified.
+- **The last links are untested:** the GO2's driver and motion controller have never received a stop from this code in a recorded run on `main`. [Every link, with its status](STOP_CHAIN.md). At least one public driver would drop it: [`go2_ros2_sdk`](https://github.com/abizovnuralem/go2_ros2_sdk/blob/b440609591a249e7bdd4bbc88e056a3660575447/go2_robot_sdk/go2_robot_sdk/application/services/robot_control_service.py#L22-L32) sends a move command only if a velocity is not zero, so HELIX's zero velocity would never reach the robot through it. This is from reading its source, not from a test.
+- **False stops at startup.** HELIX can ask for a stop 2 to 4 s after it starts although the sensor is healthy, because it compares the first readings with a baseline of two or three values. In software on a busy CPU, with the sensor started first, this happened in 8 of 44 starts with FastDDS and in none of 12 with CycloneDDS ([data](../results/startup_false_stop.json)). Proposed, not built: no verdict before a minimum number of real readings, while a sensor that never connects is still reported.
+- **Late faults on slow topics.** With one sample per second, as on `/diagnostics`, a stall of the detector delays a fault to 5 to 7 s instead of 2 s. Proposed, not tested: raise the detector's restart limit from 1.0 to 1.5 s.
+- **The all-clear is not checked.** After 3 s without a fault report, the hold ends. HELIX does not ask whether the monitors were running in that time ([limitations](LIMITATIONS.md)).
+- **`twist_mux` uses the wall clock.** After a step back, an idle joystick can block both the stop and navigation.
+- **Few hardware runs.** One robot, runs of up to an hour, one successful injected detection.

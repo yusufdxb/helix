@@ -161,3 +161,14 @@ scripts/clock_step_vm.sh results/clock_step_transport_vm.json
 VM_COMMAND="python3 scripts/cyclonedds_step_repro.py --real-clock --out /share/result.json" \
     scripts/clock_step_vm.sh results/cyclonedds_step_repro_vm.json
 ```
+
+## Evidence in software, summary
+
+No robot was involved in any of this.
+
+- **Faults injected into the stop path**, using real processes, the real `twist_mux`, and stand-ins for navigation and the driver ([data](../results/stop_chain_faults.json)):
+  - Recovery node killed during a stop: navigation drove again after about 0.5 s, in 6 of 6 runs. Restarting the node did not help, because it does not remember the hold.
+  - Recovery node frozen for 3 s: navigation drove until it woke up, in 6 of 6 runs.
+  - `twist_mux` killed during a stop: its output went silent. What the GO2's driver does then is unknown.
+- **Clock steps.** With CycloneDDS, the middleware on the robot, setting the clock back 30 s stalls an idle node. With ordinary timers a held stop then went silent for the remaining 30 s, in 3 of 3 runs. HELIX now publishes the stop from its own thread on a monotonic clock, and the longest gap at a receiver was 0.066 s. FastDDS did not stall. These runs lasted 31 s, too short to show a second effect of CycloneDDS: processes can lose each other for about 6 s, starting about 1 to 7 s plus the size of the step after it. This is possible from a step of 3 s, likely from 5 s, and not certain ([data](../results/cyclonedds_step_repro_vm.json)). The stop is still published in that time but may not arrive, and HELIX does not prevent it. All clock steps were real, in a virtual machine, not on a robot ([data](../results/clock_step_transport_vm.json)).
+- **Detector.** On recorded GO2 data with 62 synthetic faults of each kind, the shipped settings catch every topic that goes silent but only 1 of 62 sustained 10-sigma shifts: the fault fills the window it is compared with. Other settings catch 60 of 62 and are not yet the default ([analysis](../analysis/README.md)).
